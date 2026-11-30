@@ -6,3 +6,8 @@
 /client.d.ts
 /workerd.js
 /workerd.d.ts
+/native.js
+/native.d.ts
+/runtime-wasm-loader.d.ts
+/source-phase-wasm.js
+/source-phase-wasm.d.ts

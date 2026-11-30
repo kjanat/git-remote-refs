@@ -26,6 +26,8 @@
 			"types": "./index.d.ts",
 			"bun": "./index.js",
 			"workerd": "./workerd.js",
+			"node": "./native.js",
+			"deno": "./native.js",
 			"default": "./index.js"
 		},
 		"./package.json": "./package.json"
@@ -36,6 +38,9 @@
 		"client.d.ts",
 		"workerd.js",
 		"workerd.d.ts",
+		"native.js",
+		"native.d.ts",
+		"source-phase-wasm.js",
 		"wasm/"
 	],
 	"scripts": {

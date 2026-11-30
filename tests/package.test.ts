@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -38,7 +38,7 @@ function verifyProbe(output: string): void {
 	});
 }
 
-test('packed public entry works in Node, Bun, browser and workerd', async t => {
+test('packed public entry works in Node, Bun, Deno, browser and workerd', async t => {
 	await mkdir(join(root, 'target'), { recursive: true });
 	const directory = await mkdtemp(join(root, 'target/package-runtime-'));
 	t.after(() => rm(directory, { recursive: true, force: true }));
@@ -80,6 +80,65 @@ console.log(JSON.stringify(await probe()));
 			});
 		}
 	}
+
+	await t.test('Node native source import works without JavaScript filesystem reads', async () => {
+		await writeFile(
+			join(directory, 'native.mjs'),
+			`
+import assert from 'node:assert/strict';
+import { promises } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+promises.readFile = async () => { throw new Error('JavaScript filesystem loader was used'); };
+syncBuiltinESMExports();
+const {probe} = await import('./consumer.mjs');
+assert.ok(import.meta.resolve('git-remote-refs').endsWith('/native.js'));
+console.log(JSON.stringify(await probe()));
+`,
+		);
+		verifyProbe(execFileSync(process.execPath, ['native.mjs'], { cwd: directory, encoding: 'utf8' }));
+	});
+	await t.test('Node 22 preserves loading without source-phase syntax support', async () => {
+		await writeFile(
+			join(directory, 'legacy.mjs'),
+			"import assert from 'node:assert/strict'; import {probe} from './consumer.mjs'; assert.ok(process.versions.node.startsWith('22.')); console.log(JSON.stringify(await probe()));",
+		);
+		verifyProbe(
+			execFileSync('mise', ['exec', 'node@22.23.3', '--', 'node', 'legacy.mjs'], {
+				cwd: directory,
+				encoding: 'utf8',
+			}),
+		);
+	});
+
+	await t.test('native loader propagates missing module errors', async () => {
+		const module = join(installed, 'source-phase-wasm.js');
+		await writeFile(
+			join(directory, 'missing-native-module.mjs'),
+			"import assert from 'node:assert/strict'; import {init} from 'git-remote-refs'; await assert.rejects(init(), {code:'ERR_MODULE_NOT_FOUND'});",
+		);
+		await rename(module, module + '.saved');
+		try {
+			execFileSync(process.execPath, ['missing-native-module.mjs'], { cwd: directory, stdio: 'inherit' });
+		} finally {
+			await rename(module + '.saved', module);
+		}
+	});
+	await t.test('Deno public import initializes without filesystem permissions', async () => {
+		await writeFile(
+			join(directory, 'deno.mjs'),
+			`
+import {probe} from './consumer.mjs';
+if (!import.meta.resolve('git-remote-refs').endsWith('/native.js')) throw new Error('Deno selected another entry');
+console.log(JSON.stringify(await probe()));
+`,
+		);
+		verifyProbe(
+			execFileSync('deno', ['run', '--no-config', '--node-modules-dir=manual', '--no-prompt', 'deno.mjs'], {
+				cwd: directory,
+				encoding: 'utf8',
+			}),
+		);
+	});
 	await t.test('packed declarations resolve without source files', async () => {
 		await writeFile(
 			join(directory, 'consumer.ts'),
