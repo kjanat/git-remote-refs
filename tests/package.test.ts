@@ -69,7 +69,7 @@ test('packed public entry works in Node, Bun, Deno, browser and workerd', async 
 import { init } from 'git-remote-refs';
 import { readFile } from 'node:fs/promises';
 import { probe } from './consumer.mjs';
-await init({module_or_path: await readFile(new URL('./node_modules/git-remote-refs/wasm/git_remote_refs_wasm_bg.wasm', import.meta.url))});
+await init({module_or_path: await readFile(new URL(import.meta.resolve('git-remote-refs/wasm')))});
 console.log(JSON.stringify(await probe()));
 `,
 	);
@@ -134,6 +134,29 @@ console.log(JSON.stringify(await probe()));
 		);
 		verifyProbe(
 			execFileSync('deno', ['run', '--no-config', '--node-modules-dir=manual', '--no-prompt', 'deno.mjs'], {
+				cwd: directory,
+				encoding: 'utf8',
+			}),
+		);
+	});
+
+	await writeFile(
+		join(directory, 'public-wasm.mjs'),
+		`
+import source mod from 'git-remote-refs/wasm';
+import {init} from 'git-remote-refs';
+import {probe} from './consumer.mjs';
+if (!(mod instanceof WebAssembly.Module)) throw new Error('Public WASM export did not load a module');
+await init({module_or_path: mod});
+console.log(JSON.stringify(await probe()));
+`,
+	);
+	await t.test('Node initializes from the public WASM source import', () => {
+		verifyProbe(execFileSync(process.execPath, ['public-wasm.mjs'], { cwd: directory, encoding: 'utf8' }));
+	});
+	await t.test('Deno initializes from the public WASM source import', () => {
+		verifyProbe(
+			execFileSync('deno', ['run', '--no-config', '--node-modules-dir=manual', '--no-prompt', 'public-wasm.mjs'], {
 				cwd: directory,
 				encoding: 'utf8',
 			}),
@@ -217,14 +240,21 @@ export { reference };
 				`import {probe} from './consumer.mjs';
 ${
 	explicitInitialization
-		? "import {init} from 'git-remote-refs'; import mod from './node_modules/git-remote-refs/wasm/git_remote_refs_wasm_bg.wasm'; await init({module_or_path: mod});"
+		? "import {init} from 'git-remote-refs'; import mod from 'git-remote-refs/wasm'; await init({module_or_path: mod});"
 		: ''
 }
 export default {async fetch() {return Response.json(await probe());}};`,
 			);
 			await writeFile(
 				join(directory, 'wrangler.json'),
-				JSON.stringify({ name: 'packed-git-test', main: 'worker.mjs', compatibility_date: '2026-10-18' }),
+				JSON.stringify({
+					name: 'packed-git-test',
+					main: 'worker.mjs',
+					compatibility_date: '2026-10-18',
+					...(explicitInitialization
+						? { rules: [{ type: 'CompiledWasm', globs: ['git-remote-refs/wasm'], fallthrough: true }] }
+						: {}),
+				}),
 			);
 			const wrangler = fileURLToPath(new URL('../node_modules/wrangler/bin/wrangler.js', import.meta.url));
 			execFileSync(process.execPath, [
