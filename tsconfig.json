@@ -16,5 +16,12 @@
 		"noEmit": true,
 		"skipLibCheck": false
 	},
-	"files": ["index.ts", "index.test.ts"]
+	"files": [
+		"index.ts",
+		"workerd.ts",
+		"wasm-modules.d.ts",
+		"index.test.ts",
+		"scripts/build-javascript.ts",
+		"tests/package.test.ts"
+	]
 }

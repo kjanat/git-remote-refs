@@ -3,3 +3,6 @@
 /node_modules
 /index.js
 /index.d.ts
+/client.d.ts
+/workerd.js
+/workerd.d.ts
