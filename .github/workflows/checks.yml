@@ -42,7 +42,9 @@ jobs:
           git diff --exit-code
 
       - name: Test
-        run: mise run test
+        run: |
+          npm exec -- playwright install --with-deps chromium
+          mise run test
 
       - name: Package
         env: { packages: &pkgs "${{ runner.temp }}/packages" }

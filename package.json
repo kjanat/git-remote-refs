@@ -1,6 +1,6 @@
 {
 	"name": "git-remote-refs",
-	"version": "0.1.1",
+	"version": "0.2.0",
 	"description": "List and resolve refs and fetch objects from public Git repositories over smart HTTP without cloning.",
 	"keywords": [
 		"git",
@@ -24,13 +24,24 @@
 	"exports": {
 		".": {
 			"types": "./index.d.ts",
+			"bun": "./index.js",
+			"workerd": "./workerd.js",
+			"node": "./native.js",
+			"deno": "./native.js",
 			"default": "./index.js"
 		},
-		"./package.json": "./package.json"
+		"./package.json": "./package.json",
+		"./wasm": "./wasm/git_remote_refs_wasm_bg.wasm"
 	},
 	"files": [
 		"index.js",
 		"index.d.ts",
+		"client.d.ts",
+		"workerd.js",
+		"workerd.d.ts",
+		"native.js",
+		"native.d.ts",
+		"source-phase-wasm.js",
 		"wasm/"
 	],
 	"scripts": {
@@ -39,7 +50,10 @@
 		"prepare": "mise i"
 	},
 	"devDependencies": {
-		"@types/node": "26.6.11"
+		"@types/node": "26.6.11",
+		"esbuild": "0.28.2",
+		"playwright": "1.65.1",
+		"wrangler": "4.169.1"
 	},
 	"devEngines": {
 		"packageManager": {

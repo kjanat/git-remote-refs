@@ -42,7 +42,21 @@ Remote calls accept `{ fetch, signal, maxResponseBytes }` for a custom HTTP clie
 
 Names, emails and messages are decoded as UTF-8. Text that is not valid UTF-8 also comes with its original bytes in `nameBytes`, `emailBytes` or `messageBytes`.
 
-In a browser, serve the package's `wasm/` directory next to `index.js`, and route requests through an origin that allows cross-origin reads.
+Node.js and Deno use native source-phase imports to load WebAssembly. Node.js versions that cannot parse source-phase imports retain the filesystem loader. Bun uses its existing filesystem loader. Cloudflare Workers selects the package's `workerd` export, which imports WebAssembly as a static module. The same public imports work across these runtimes; Workers needs no `nodejs_compat` flag or initialization code. Bundlers targeting Workers must resolve the `workerd` export condition and support static `.wasm` imports.
+
+The `git-remote-refs/wasm` subpath exports the raw WebAssembly file for direct imports and custom loaders. When importing this extensionless subpath directly in Wrangler, add this module rule to its configuration:
+
+```json
+{
+  "rules": [
+    { "type": "CompiledWasm", "globs": ["git-remote-refs/wasm"], "fallthrough": true }
+  ]
+}
+```
+
+`init()` returns the shared initialization promise. To supply your own WebAssembly module or bytes, call `init({ module_or_path: moduleOrBytes })` before the first remote operation.
+
+Browsers, including Chromium, use the default URL loader. Serve the package's `wasm/` directory next to `index.js`, and route requests through an origin that allows cross-origin reads.
 
 ## Rust
 

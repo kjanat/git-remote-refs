@@ -1,7 +1,14 @@
 {
 	"extends": "./tsconfig.json",
 	"compilerOptions": {
-		"noEmit": false
+		"noEmit": false,
+		"emitDeclarationOnly": true
 	},
-	"files": ["index.ts"]
+	"files": [
+		"index.ts",
+		"workerd.ts",
+		"wasm-modules.d.ts",
+		"native.ts",
+		"source-phase-wasm.ts"
+	]
 }
