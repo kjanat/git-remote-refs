@@ -52,7 +52,7 @@
 	"devDependencies": {
 		"@types/node": "26.6.11",
 		"esbuild": "0.28.2",
-		"playwright": "1.65.1",
+		"playwright": "1.66.0",
 		"wrangler": "4.169.1"
 	},
 	"devEngines": {
