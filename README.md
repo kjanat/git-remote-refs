@@ -5,11 +5,25 @@
 [![NPM](https://img.shields.io/npm/v/git-remote-refs?logo=npm&labelColor=CB3837&color=black)](https://npm.im/git-remote-refs)
 [![Crates.io](https://img.shields.io/crates/v/git-remote-refs?logo=rust&labelColor=B7410E&color=black)](https://crates.io/crates/git-remote-refs)
 
-Look up branches and tags, follow annotated tags and fetch individual Git objects over smart HTTP without cloning a repository. The same Rust core runs in JavaScript, Go, Rust and WebAssembly component hosts.
+Look up branches and tags, follow annotated tags and fetch individual Git objects over smart HTTP without cloning a repository. One Rust core powers all four platforms.
 
-## Which commit does a release tag point to?
+## Rust
 
-With the [npm package](https://www.npmjs.com/package/git-remote-refs) installed, you can get both IDs from the server’s ref listing without downloading a packfile.
+Use the [Rust crate](https://github.com/kjanat/git-remote-refs/blob/master/docs/rust.md) to read a saved Git v0 `info/refs` response and find the target of an annotated tag offline.
+
+```rust
+use git_remote_refs::{Error, ObjectId, parse_advertisement};
+
+fn release_target(body: &[u8]) -> Result<Option<ObjectId>, Error> {
+    let refs = parse_advertisement(body)?;
+    let tag = refs.get("refs/tags/v1.17.1");
+    Ok(tag.map(|t| t.peeled.unwrap_or(t.oid)))
+}
+```
+
+## JavaScript and TypeScript
+
+The [npm package](https://github.com/kjanat/git-remote-refs/blob/master/docs/javascript.md) can look up the same tag on GitHub without downloading a packfile.
 
 ```js
 import { getRef } from 'git-remote-refs';
@@ -22,14 +36,33 @@ console.log(tag.oid); // 31ecd61e…  annotated tag
 console.log(tag.peeled); // 220b76cf…  commit
 ```
 
-## Platform guides
+## Go
 
-| Platform                                                                                              | Start here                                                                         |
-| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [JavaScript and TypeScript](https://github.com/kjanat/git-remote-refs/blob/master/docs/javascript.md) | Use the npm package in Node.js, Bun, Deno, browsers and Cloudflare Workers.        |
-| [Go](https://github.com/kjanat/git-remote-refs/blob/master/docs/go.md)                                | Share a repository session, batch object reads and reuse a compiled component.     |
-| [Rust](https://github.com/kjanat/git-remote-refs/blob/master/docs/rust.md)                            | Build requests and parse responses with a `no_std` crate and your own HTTP client. |
-| [WebAssembly component](https://github.com/kjanat/git-remote-refs/blob/master/docs/wasm.md)           | Drive discovery, listing and fetching from a component host using WIT.             |
+Use a [Go client](https://github.com/kjanat/git-remote-refs/blob/master/docs/go.md) to follow two release tags to their commits in one batch.
+
+```go
+const repo = "https://github.com/kjanat/actionlint.git"
+releases, err := client.PeelMany(ctx, repo,
+    "2da2ceb4af2c7ecc48f5b9311d85080c3971b5f0", // v1.17.0
+    "31ecd61e72413d638cd1a0d9b7b2fc62ba02086c", // v1.17.1
+)
+if err != nil {
+    return err
+}
+for _, release := range releases {
+    fmt.Println(release.Target.Kind(), release.Target.ObjectID())
+}
+```
+
+## WebAssembly component
+
+Run the [component](https://github.com/kjanat/git-remote-refs/blob/master/docs/wasm.md) with Wasmtime to see which ref names Git checks for `v1.17.1`.
+
+```sh
+wasmtime run --invoke 'candidates("v1.17.1")' git-remote-refs.component.wasm
+```
+
+## Further reading
 
 [Git protocol behavior](https://github.com/kjanat/git-remote-refs/blob/master/docs/protocol.md) covers name resolution, server requirements and GitHub’s fork network.
 
