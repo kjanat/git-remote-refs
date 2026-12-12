@@ -1,0 +1,62 @@
+# Rust
+
+```sh
+cargo add git-remote-refs
+```
+
+The [crate](https://docs.rs/git-remote-refs) uses `no_std` with `alloc`. It builds Git requests and parses responses. Your HTTP client handles I/O, authentication, cancellation and timeouts.
+
+## Resolve a short name
+
+The example takes a `send` function so you can use your own HTTP client. Forward the request method, URL, headers and body. Return the status, optional content type and raw response bytes, including the status for HTTP errors.
+
+```rust
+use git_remote_refs::{
+    Discovery, Remote, Request, Resolution, Response, candidates, parse_discovery,
+    parse_ls_refs, resolve,
+};
+
+type Reply = (u16, Option<String>, Vec<u8>);
+
+pub fn lookup<E: From<git_remote_refs::Error>>(
+    url: &str,
+    name: &str,
+    mut send: impl FnMut(Request) -> Result<Reply, E>,
+) -> Result<Resolution, E> {
+    let remote = Remote::new(url)?;
+    let (status, content_type, body) = send(remote.discovery_request())?;
+    let discovery = parse_discovery(&Response {
+        status,
+        content_type: content_type.as_deref(),
+        body: &body,
+    })?;
+    let refs = match discovery {
+        Discovery::V0(refs) => refs,
+        Discovery::V2(capabilities) => {
+            let names = candidates(name);
+            let prefixes: Vec<&str> = names.iter().map(String::as_str).collect();
+            let request = remote.ls_refs_request(&capabilities, &prefixes)?;
+            let (status, content_type, body) = send(request)?;
+            let response = Response {
+                status,
+                content_type: content_type.as_deref(),
+                body: &body,
+            };
+            parse_ls_refs(&capabilities, &response, &prefixes)?
+        }
+    };
+    Ok(resolve(&refs, name)?)
+}
+```
+
+On protocol v2, pass the same prefixes to `ls_refs_request` and `parse_ls_refs`. If the listing omits a candidate outside those prefixes, `resolve` returns `Resolution::Incomplete` with the missing names. A listing that covers every candidate can produce `Ref`, `Object` or `NotFound`. See [name resolution](protocol.md#name-resolution) for the selection order.
+
+## Fetch objects
+
+Keep the `Remote` and the v2 `Capabilities` from discovery. If you already have object IDs, skip the listing.
+
+1. Pass the capabilities and a slice of `ObjectId` values to `Remote::fetch_request`.
+2. Send the request and call `parse_fetch` with the capabilities, response, original IDs and `Limits`.
+3. Read `Fetched::wanted` in request order. Use `Fetched::objects` to follow tag targets already present in the pack.
+
+`Limits::default()` allows up to 100,000 objects, 64 MiB per object and 256 MiB in total while unpacking. Apply a separate response size limit in your HTTP client before buffering the body.
