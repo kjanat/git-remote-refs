@@ -194,6 +194,7 @@ export { reference };
 	// Keep the unpinned test tools outside the packed consumer's dependencies.
 	const tools = join(directory, 'tools');
 	await mkdir(tools);
+	await writeFile(join(tools, 'package.json'), JSON.stringify({ private: true }));
 	execFileSync('npm', ['install', '--no-save', '--ignore-scripts', '--no-package-lock', '--no-audit', '--no-fund', 'playwright', 'wrangler'], {
 		cwd: tools,
 		stdio: 'inherit',
