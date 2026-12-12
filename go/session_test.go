@@ -1,0 +1,199 @@
+package gitremoterefs
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+func TestSessionBatchesAdvertisedObjects(t *testing.T) {
+	var requests, wants atomic.Int32
+	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if isFetch(r) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			wants.Add(int32(bytes.Count(body, []byte("want "))))
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		backend.ServeHTTP(w, r)
+	})
+	err := shared.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
+		list, err := s.ListRefs("refs/heads/main", "refs/tags/nested", "refs/tags/light")
+		if err != nil {
+			return err
+		}
+		main, tag, light := list.Refs["refs/heads/main"].OID, list.Refs["refs/tags/nested"].OID, list.Refs["refs/tags/light"].OID
+		chains, err := s.PeelMany(tag, light, main, strings.ToUpper(tag))
+		if err != nil {
+			return err
+		}
+		if len(chains) != 4 || len(chains[0].Chain) != 3 || chains[0].Target.ObjectID() != main ||
+			chains[1].Target.ObjectID() != light || len(chains[2].Chain) != 1 || chains[3].Chain[0].ObjectID() != tag {
+			t.Fatalf("unexpected chains: %+v", chains)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests.Load() != 3 || wants.Load() != 3 {
+		t.Fatalf("got %d requests and %d wants, expected one discovery, one listing and one fetch with three wants", requests.Load(), wants.Load())
+	}
+}
+
+func TestGetObjects(t *testing.T) {
+	for _, name := range []string{"sha1", "sha256"} {
+		commit, blob, tree := rev(t, name, "main"), rev(t, name, "main:file"), rev(t, name, "main^{tree}")
+		objects, err := shared.GetObjects(t.Context(), repo(v2, name), blob, commit, tree, strings.ToUpper(blob))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(objects) != 4 || objects[0].ObjectID() != blob || objects[1].ObjectID() != commit || objects[2].ObjectID() != tree || objects[3] != objects[0] {
+			t.Fatalf("%s: wrong object order or duplicate: %v", name, objects)
+		}
+	}
+	for _, ids := range [][]string{nil, {rev(t, "sha1", "main"), "invalid"}, {rev(t, "sha1", "main"), strings.Repeat("1", 40)}} {
+		if objects, err := shared.GetObjects(t.Context(), repo(v2, "sha1"), ids...); err == nil || objects != nil {
+			t.Fatalf("GetObjects(%v) = %v, %v", ids, objects, err)
+		}
+	}
+}
+
+func TestPeelManyBatchesMissingTargets(t *testing.T) {
+	tags := packfile(sha1Pack(packedTag(t, catTag(t, "annotated")), packedTag(t, catTag(t, "tree-tag"))))
+	var fetches atomic.Int32
+	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if isFetch(r) && fetches.Add(1) == 1 {
+			respond(t, w, http.StatusOK, resultT, tags)
+			return
+		}
+		backend.ServeHTTP(w, r)
+	})
+	chains, err := shared.PeelMany(t.Context(), repo(server, "nofilter"), rev(t, "sha1", "annotated"), rev(t, "sha1", "tree-tag"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fetches.Load() != 2 || len(chains) != 2 || chains[0].Target.Kind() != KindCommit || chains[1].Target.Kind() != KindTree {
+		t.Fatalf("%d fetches, chains %v", fetches.Load(), chains)
+	}
+}
+
+func TestLegacySessionReusesAdvertisement(t *testing.T) {
+	var requests atomic.Int32
+	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		r.Header.Del("Git-Protocol")
+		backend.ServeHTTP(w, r)
+	})
+	err := shared.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
+		for _, name := range []string{"refs/heads/main", "refs/tags/light"} {
+			ref, ok, err := s.GetRef(name)
+			if err != nil {
+				return err
+			}
+			if !ok || ref.OID != rev(t, "sha1", name) {
+				t.Fatalf("GetRef(%s) = %+v, %t", name, ref, ok)
+			}
+		}
+		return nil
+	})
+	if err != nil || requests.Load() != 1 {
+		t.Fatalf("%d requests, error %v", requests.Load(), err)
+	}
+}
+
+func TestSessionLifetime(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var saved *Session
+	err := shared.WithSession(ctx, repo(v2, "sha1"), func(s *Session) error {
+		saved = s
+		return errInjected
+	})
+	if !errors.Is(err, errInjected) {
+		t.Fatalf("callback error: %v", err)
+	}
+	if _, err = saved.ListRefs(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expired session: %v", err)
+	}
+	err = shared.WithSession(ctx, repo(v2, "sha1"), func(s *Session) error {
+		cancel()
+		_, err := s.GetObject(rev(t, "sha1", "main"))
+		return err
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled session: %v", err)
+	}
+}
+
+func TestRuntimeClients(t *testing.T) {
+	ctx := t.Context()
+	rt, err := NewRuntime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := rt.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	var calls [2]atomic.Int32
+	client := func(i int, limit int64) *Client {
+		transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls[i].Add(1)
+			return http.DefaultTransport.RoundTrip(r)
+		})
+		c, err := rt.NewClient(&http.Client{Transport: transport}, ClientOptions{MaxResponseBytes: limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	small, normal := client(0, 1), client(1, 0)
+	url := repo(v2, "sha1")
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_, err := small.ListRefs(ctx, url)
+		var failure *Error
+		if !errors.As(err, &failure) || failure.Code != CodeLimitExceeded {
+			t.Errorf("small client: %v", err)
+		}
+	})
+	wg.Go(func() {
+		if _, err := normal.ListRefs(ctx, url); err != nil {
+			t.Error(err)
+		}
+	})
+	wg.Wait()
+	if calls[0].Load() != 1 || calls[1].Load() != 2 {
+		t.Fatalf("transport calls: %d, %d", calls[0].Load(), calls[1].Load())
+	}
+	if err := small.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := small.ListRefs(ctx, url); !errors.Is(err, errClosed) {
+		t.Fatalf("closed client: %v", err)
+	}
+	if _, err := normal.ListRefs(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := normal.ListRefs(ctx, url); !errors.Is(err, errClosed) {
+		t.Fatalf("closed runtime: %v", err)
+	}
+	if _, err := rt.NewClient(http.DefaultClient, ClientOptions{}); !errors.Is(err, errClosed) {
+		t.Fatalf("new client on closed runtime: %v", err)
+	}
+}

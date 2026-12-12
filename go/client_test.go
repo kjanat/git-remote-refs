@@ -640,7 +640,7 @@ func TestResponseLimitWithBodyErrors(t *testing.T) {
 	readErr := errors.New("read failed after delivering bytes")
 	closeErr := errors.New("close failed")
 	body := &responseLimitBody{readErr: readErr, closeErr: closeErr}
-	s := &session{
+	s := &Session{
 		ctx:              context.Background(),
 		maxResponseBytes: 5,
 		http: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -863,7 +863,7 @@ func TestLoadFailures(t *testing.T) {
 			t.Errorf("%s: New = %v", tc.name, err)
 		}
 	}
-	closed := &Client{http: http.DefaultClient, engine: wacogo.NewEngine(ctx)}
+	closed := &Runtime{engine: wacogo.NewEngine(ctx)}
 	if err := closed.engine.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -875,7 +875,7 @@ func TestLoadFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stopped.factory.Close(ctx); err != nil {
+	if err := stopped.runtime.factory.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := stopped.ListRefs(ctx, repo(v2, "sha1")); err == nil {
@@ -1061,7 +1061,7 @@ func TestComponentFailures(t *testing.T) {
 }
 
 func withFault(f *fault, run func()) {
-	shared.adapt = func(g git.Git) git.Git { return faultyGit{g, f} }
-	defer func() { shared.adapt = nil }()
+	shared.runtime.adapt = func(g git.Git) git.Git { return faultyGit{g, f} }
+	defer func() { shared.runtime.adapt = nil }()
 	run()
 }

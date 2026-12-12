@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Share Git discovery across calls in Go with `Client.WithSession`.
+- Batch exact object reads and tag peeling in Go with `GetObjects` and `PeelMany`.
+- Reuse one compiled WebAssembly component across independent Go HTTP clients with `NewRuntime` and `Runtime.NewClient`.
+
 ## 0.2.0
 
 - Add runtime exports for Bun, Node.js, Deno and Cloudflare Workers while preserving the root API and standalone browser loading.

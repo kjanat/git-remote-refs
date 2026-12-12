@@ -5,128 +5,67 @@
 [![NPM](https://img.shields.io/npm/v/git-remote-refs?logo=npm&labelColor=CB3837&color=black)](https://npm.im/git-remote-refs)
 [![Crates.io](https://img.shields.io/crates/v/git-remote-refs?logo=rust&labelColor=B7410E&color=black)](https://crates.io/crates/git-remote-refs)
 
-Read refs and objects from a Git repository over smart HTTP, the way `git ls-remote` and `git fetch` do, without cloning it. It works with GitHub, GitLab, Gitea, Forgejo and any self-hosted Git server, and needs no credentials for public repositories.
-
-One Rust core ships four ways: an npm package, a Rust crate, a WebAssembly component and a Go module.
-
-## JavaScript
-
-```sh
-npm install git-remote-refs
-```
-
-```js
-import { resolveObject } from 'git-remote-refs';
-
-const repo = 'https://github.com/denoland/setup-deno.git';
-const { resolution, object } = await resolveObject(repo, 'v2');
-// resolution: { kind: 'ref', name: 'refs/heads/v2', ref: { oid: '22d081ff…' }, others: [] }
-// object: { kind: 'commit', oid, tree, parents, author, committer, message }
-```
-
-| Function                       | Returns                                                                                                                           |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `listRefs(repo, { prefixes })` | Every advertised ref with its `oid`, `peeled` tag target and `symrefTarget`, plus unborn symrefs such as `HEAD` of an empty repo. |
-| `getRef(repo, name)`           | The ref with exactly this full name, or `undefined`.                                                                              |
-| `resolve(repo, name)`          | The ref Git's `rev-parse` would pick for a short name, or the object for a full ID in the repository’s object format.             |
-| `resolveObject(repo, name)`    | The resolution and exact object, using one discovery request.                                                                     |
-| `getObject(repo, oid)`         | The commit, tag, tree or blob with this ID, checked against its hash.                                                             |
-| `peel(repo, oid)`              | The chain of tags from `oid` to the first object that is not a tag.                                                               |
-| `parseAdvertisement(bytes)`    | The refs in a saved `info/refs` response.                                                                                         |
-
-`resolveObject` sets `object` to `undefined` for a name with no match. A full object ID in the repository’s object format resolves to `kind: 'object'`. If the server lacks that object, `resolveObject` rejects with `remote`. A full ID in a different object format is looked up as a ref name. An annotated tag resolves to the tag object itself. Use `peel` to follow the tag to its target.
-
-`resolve` tries `name`, `refs/name`, `refs/tags/name`, `refs/heads/name`, `refs/remotes/name` and `refs/remotes/name/HEAD` in that order. It returns `{ kind: 'ref', name, ref, others }`, `{ kind: 'object', oid, refs }` or `{ kind: 'not-found' }`. Revision syntax such as `v2^{}` fails with `invalid-ref-name`.
-
-Remote calls accept `{ fetch, signal, maxResponseBytes }` for a custom HTTP client, cancellation, and a per-response byte limit. Zero or an omitted limit selects 264 MiB. Errors carry a `code`, such as `not-found`, `auth-required` or `remote`, and HTTP failures carry a `status`. GitHub answers `401` for a missing repository.
-
-Names, emails and messages are decoded as UTF-8. Text that is not valid UTF-8 also comes with its original bytes in `nameBytes`, `emailBytes` or `messageBytes`.
-
-Node.js and Deno use native source-phase imports to load WebAssembly. Node.js versions that cannot parse source-phase imports retain the filesystem loader. Bun uses its existing filesystem loader. Cloudflare Workers selects the package's `workerd` export, which imports WebAssembly as a static module. The same public imports work across these runtimes; Workers needs no `nodejs_compat` flag or initialization code. Bundlers targeting Workers must resolve the `workerd` export condition and support static `.wasm` imports.
-
-The `git-remote-refs/wasm` subpath exports the raw WebAssembly file for direct imports and custom loaders. When importing this extensionless subpath directly in Wrangler, add this module rule to its configuration:
-
-```json
-{
-  "rules": [
-    { "type": "CompiledWasm", "globs": ["git-remote-refs/wasm"], "fallthrough": true }
-  ]
-}
-```
-
-`init()` returns the shared initialization promise. To supply your own WebAssembly module or bytes, call `init({ module_or_path: moduleOrBytes })` before the first remote operation.
-
-Browsers, including Chromium, use the default URL loader. Serve the package's `wasm/` directory next to `index.js`, and route requests through an origin that allows cross-origin reads.
+Look up branches and tags, follow annotated tags and fetch individual Git objects over smart HTTP without cloning a repository. One Rust core powers all four platforms.
 
 ## Rust
 
-```sh
-cargo add git-remote-refs
-```
-
-The crate is `no_std` with `alloc` and does no I/O. It builds each HTTP request and parses each response, and you send the requests with any client. Here `send` stands for that client and returns the status, content type and body.
+Use the [Rust crate](https://github.com/kjanat/git-remote-refs/blob/master/docs/rust.md) to read a saved Git v0 `info/refs` response and find the target of an annotated tag offline.
 
 ```rust
-use git_remote_refs::{Discovery, Remote, Response, candidates, parse_discovery, parse_ls_refs, resolve};
+use git_remote_refs::{Error, ObjectId, parse_advertisement};
 
-let remote = Remote::new("https://github.com/denoland/setup-deno.git")?;
-let name = "v2";
-let (status, content_type, body) = send(remote.discovery_request())?;
-let discovery = parse_discovery(&Response { status, content_type: content_type.as_deref(), body: &body })?;
-let refs = match discovery {
-    Discovery::V0(refs) => refs,
-    Discovery::V2(capabilities) => {
-        let names = candidates(name);
-        let prefixes: Vec<&str> = names.iter().map(String::as_str).collect();
-        let (status, content_type, body) = send(remote.ls_refs_request(&capabilities, &prefixes)?)?;
-        let response = Response { status, content_type: content_type.as_deref(), body: &body };
-        parse_ls_refs(&capabilities, &response, &prefixes)?
-    }
-};
-let resolution = resolve(&refs, name)?;
+fn release_target(body: &[u8]) -> Result<Option<ObjectId>, Error> {
+    let refs = parse_advertisement(body)?;
+    let tag = refs.get("refs/tags/v1.17.1");
+    Ok(tag.map(|t| t.peeled.unwrap_or(t.oid)))
+}
 ```
 
-On protocol v2, `candidates` gives you every name `resolve` checks. Pass the same prefixes to `ls_refs_request` and `parse_ls_refs` so `resolve` knows which names the listing covered. If a candidate is absent and its name was outside the requested prefixes, `resolve` returns `Resolution::Incomplete`.
+## JavaScript and TypeScript
 
-Use `Remote::fetch_request` to build an object request and `parse_fetch` to verify and unpack the server's response. `Limits` caps the object count and unpacked data size.
+The [npm package](https://github.com/kjanat/git-remote-refs/blob/master/docs/javascript.md) can look up the same tag on GitHub without downloading a packfile.
+
+```js
+import { getRef } from 'git-remote-refs';
+
+const repo = 'https://github.com/kjanat/actionlint.git';
+const tag = await getRef(repo, 'refs/tags/v1.17.1');
+if (!tag) throw new Error('Release tag not found');
+
+console.log(tag.oid); // 31ecd61e…  annotated tag
+console.log(tag.peeled); // 220b76cf…  commit
+```
 
 ## Go
 
-```sh
-go get github.com/kjanat/git-remote-refs/go
-```
+Use a [Go client](https://github.com/kjanat/git-remote-refs/blob/master/docs/go.md) to follow two release tags to their commits in one batch.
 
 ```go
-import gitremoterefs "github.com/kjanat/git-remote-refs/go"
-
-client, err := gitremoterefs.New(ctx, http.DefaultClient)
-if err != nil {
-	return err
-}
-defer client.Close(ctx)
-
-resolved, err := client.ResolveObject(ctx, "https://github.com/denoland/setup-deno.git", "v2")
+const repo = "https://github.com/kjanat/actionlint.git"
+releases, err := client.PeelMany(ctx, repo,
+    "2da2ceb4af2c7ecc48f5b9311d85080c3971b5f0", // v1.17.0
+    "31ecd61e72413d638cd1a0d9b7b2fc62ba02086c", // v1.17.1
+)
 if err != nil {
     return err
 }
-// resolved.Resolution is a *gitremoterefs.RefMatch for refs/heads/v2.
-// resolved.Object is a *gitremoterefs.Commit.
+for _, release := range releases {
+    fmt.Println(release.Target.Kind(), release.Target.ObjectID())
+}
 ```
-
-The module is pure Go and needs no cgo. `Client` has `ListRefs`, `GetRef`, `Resolve`, `ResolveObject`, `GetObject`, `Peel` and `ParseAdvertisement`, which behave like their JavaScript counterparts. It is safe for concurrent use. Names, emails and messages hold the raw bytes from the object. Protocol failures are `*gitremoterefs.Error` values with a `Code`, a `Status` for HTTP failures and a `Detail`.
-
-The per-response byte limit defaults to 264 MiB. Set `ClientOptions.MaxResponseBytes` with `NewWithOptions` to change it.
 
 ## WebAssembly component
 
-Each release attaches `git-remote-refs.component.wasm`, a component that exports the interface `kjanat:git-remote-refs/git` from [`bindings/component/wit/world.wit`](bindings/component/wit/world.wit). It imports nothing, so it runs in any component host. The component builds each request, the host sends it, and the host passes the response back.
+Run the [component](https://github.com/kjanat/git-remote-refs/blob/master/docs/wasm.md) with Wasmtime to see which ref names Git checks for `v1.17.1`.
 
-## Protocol notes
+```sh
+wasmtime run --invoke 'candidates("v1.17.1")' git-remote-refs.component.wasm
+```
 
-Listing refs takes one request on protocol v0 servers and two on protocol v2 servers, and only v2 servers filter by prefix. Fetching objects needs protocol v2 with shallow fetch. Servers with partial clone filters send only the requested objects and the objects their tags point to. Other servers send the whole snapshot.
+## Further reading
 
-GitHub serves objects from a repository's whole fork network, so `getObject` can return a commit that exists only in a fork. To prove a commit belongs to a repository, find a branch or tag whose history reaches it.
+[Git protocol behavior](https://github.com/kjanat/git-remote-refs/blob/master/docs/protocol.md) covers name resolution, server requirements and GitHub’s fork network.
 
 ## License
 
-MIT
+[MIT](https://github.com/kjanat/git-remote-refs/blob/master/LICENSE)
