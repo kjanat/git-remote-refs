@@ -46,6 +46,7 @@ func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstan
 	w_.fnRemoteResolve = host.WrapExportedFunc(callee.ExportedFunc("[method]remote.resolve"))
 	return w_
 }
+
 func (w *gitWrapper) Candidates(ctx context.Context, name string) (ResultListStringError, error) {
 	var resVal_ ResultListStringError
 	arg0_ := name

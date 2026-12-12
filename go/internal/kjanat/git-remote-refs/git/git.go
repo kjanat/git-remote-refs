@@ -411,65 +411,81 @@ func NoneString() OptionString {
 }
 
 // ResultFetchedError corresponds to a WIT result<...> type.
-type ResultFetchedError interface{ isResultFetchedError() }
-type ResultFetchedErrorOk struct{ Value Fetched }
-type ResultFetchedErrorErr struct{ Value Error }
+type (
+	ResultFetchedError    interface{ isResultFetchedError() }
+	ResultFetchedErrorOk  struct{ Value Fetched }
+	ResultFetchedErrorErr struct{ Value Error }
+)
 
 func (ResultFetchedErrorOk) isResultFetchedError()  {}
 func (ResultFetchedErrorErr) isResultFetchedError() {}
 
 // ResultListStringError corresponds to a WIT result<...> type.
-type ResultListStringError interface{ isResultListStringError() }
-type ResultListStringErrorOk struct{ Value []string }
-type ResultListStringErrorErr struct{ Value Error }
+type (
+	ResultListStringError    interface{ isResultListStringError() }
+	ResultListStringErrorOk  struct{ Value []string }
+	ResultListStringErrorErr struct{ Value Error }
+)
 
 func (ResultListStringErrorOk) isResultListStringError()  {}
 func (ResultListStringErrorErr) isResultListStringError() {}
 
 // ResultOptionRequestError corresponds to a WIT result<...> type.
-type ResultOptionRequestError interface{ isResultOptionRequestError() }
-type ResultOptionRequestErrorOk struct{ Value OptionRequest }
-type ResultOptionRequestErrorErr struct{ Value Error }
+type (
+	ResultOptionRequestError    interface{ isResultOptionRequestError() }
+	ResultOptionRequestErrorOk  struct{ Value OptionRequest }
+	ResultOptionRequestErrorErr struct{ Value Error }
+)
 
 func (ResultOptionRequestErrorOk) isResultOptionRequestError()  {}
 func (ResultOptionRequestErrorErr) isResultOptionRequestError() {}
 
 // ResultRefListError corresponds to a WIT result<...> type.
-type ResultRefListError interface{ isResultRefListError() }
-type ResultRefListErrorOk struct{ Value RefList }
-type ResultRefListErrorErr struct{ Value Error }
+type (
+	ResultRefListError    interface{ isResultRefListError() }
+	ResultRefListErrorOk  struct{ Value RefList }
+	ResultRefListErrorErr struct{ Value Error }
+)
 
 func (ResultRefListErrorOk) isResultRefListError()  {}
 func (ResultRefListErrorErr) isResultRefListError() {}
 
 // ResultRemoteError corresponds to a WIT result<...> type.
-type ResultRemoteError interface{ isResultRemoteError() }
-type ResultRemoteErrorOk struct{ Value *RemoteHandle }
-type ResultRemoteErrorErr struct{ Value Error }
+type (
+	ResultRemoteError    interface{ isResultRemoteError() }
+	ResultRemoteErrorOk  struct{ Value *RemoteHandle }
+	ResultRemoteErrorErr struct{ Value Error }
+)
 
 func (ResultRemoteErrorOk) isResultRemoteError()  {}
 func (ResultRemoteErrorErr) isResultRemoteError() {}
 
 // ResultRequestError corresponds to a WIT result<...> type.
-type ResultRequestError interface{ isResultRequestError() }
-type ResultRequestErrorOk struct{ Value Request }
-type ResultRequestErrorErr struct{ Value Error }
+type (
+	ResultRequestError    interface{ isResultRequestError() }
+	ResultRequestErrorOk  struct{ Value Request }
+	ResultRequestErrorErr struct{ Value Error }
+)
 
 func (ResultRequestErrorOk) isResultRequestError()  {}
 func (ResultRequestErrorErr) isResultRequestError() {}
 
 // ResultResolutionError corresponds to a WIT result<...> type.
-type ResultResolutionError interface{ isResultResolutionError() }
-type ResultResolutionErrorOk struct{ Value Resolution }
-type ResultResolutionErrorErr struct{ Value Error }
+type (
+	ResultResolutionError    interface{ isResultResolutionError() }
+	ResultResolutionErrorOk  struct{ Value Resolution }
+	ResultResolutionErrorErr struct{ Value Error }
+)
 
 func (ResultResolutionErrorOk) isResultResolutionError()  {}
 func (ResultResolutionErrorErr) isResultResolutionError() {}
 
 // Result_Error corresponds to a WIT result<...> type.
-type Result_Error interface{ isResult_Error() }
-type Result_ErrorOk struct{}
-type Result_ErrorErr struct{ Value Error }
+type (
+	Result_Error    interface{ isResult_Error() }
+	Result_ErrorOk  struct{}
+	Result_ErrorErr struct{ Value Error }
+)
 
 func (Result_ErrorOk) isResult_Error()  {}
 func (Result_ErrorErr) isResult_Error() {}
@@ -582,26 +598,22 @@ type Fetched struct {
 type Error interface{ isError() }
 
 // ErrorInvalidURL is the "invalid-url" case of Error.
-type ErrorInvalidURL struct {
-}
+type ErrorInvalidURL struct{}
 
 func (ErrorInvalidURL) isError() {}
 
 // ErrorInvalidRefName is the "invalid-ref-name" case of Error.
-type ErrorInvalidRefName struct {
-}
+type ErrorInvalidRefName struct{}
 
 func (ErrorInvalidRefName) isError() {}
 
 // ErrorInvalidPrefix is the "invalid-prefix" case of Error.
-type ErrorInvalidPrefix struct {
-}
+type ErrorInvalidPrefix struct{}
 
 func (ErrorInvalidPrefix) isError() {}
 
 // ErrorInvalidObjectID is the "invalid-object-id" case of Error.
-type ErrorInvalidObjectID struct {
-}
+type ErrorInvalidObjectID struct{}
 
 func (ErrorInvalidObjectID) isError() {}
 
@@ -613,8 +625,7 @@ type ErrorAuthRequired struct {
 func (ErrorAuthRequired) isError() {}
 
 // ErrorNotFound is the "not-found" case of Error.
-type ErrorNotFound struct {
-}
+type ErrorNotFound struct{}
 
 func (ErrorNotFound) isError() {}
 
@@ -626,8 +637,7 @@ type ErrorHTTP struct {
 func (ErrorHTTP) isError() {}
 
 // ErrorNotSmartHTTP is the "not-smart-http" case of Error.
-type ErrorNotSmartHTTP struct {
-}
+type ErrorNotSmartHTTP struct{}
 
 func (ErrorNotSmartHTTP) isError() {}
 
@@ -646,8 +656,7 @@ type ErrorRemote struct {
 func (ErrorRemote) isError() {}
 
 // ErrorUnsupportedObjectFormat is the "unsupported-object-format" case of Error.
-type ErrorUnsupportedObjectFormat struct {
-}
+type ErrorUnsupportedObjectFormat struct{}
 
 func (ErrorUnsupportedObjectFormat) isError() {}
 
@@ -659,8 +668,7 @@ type ErrorUnsupportedFeature struct {
 func (ErrorUnsupportedFeature) isError() {}
 
 // ErrorChecksumMismatch is the "checksum-mismatch" case of Error.
-type ErrorChecksumMismatch struct {
-}
+type ErrorChecksumMismatch struct{}
 
 func (ErrorChecksumMismatch) isError() {}
 
@@ -697,8 +705,7 @@ type ResolutionFoundObject struct {
 func (ResolutionFoundObject) isResolution() {}
 
 // ResolutionNotFound is the "not-found" case of Resolution.
-type ResolutionNotFound struct {
-}
+type ResolutionNotFound struct{}
 
 func (ResolutionNotFound) isResolution() {}
 
