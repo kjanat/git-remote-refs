@@ -3,10 +3,10 @@ import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const consumer = `
@@ -191,6 +191,16 @@ export { reference };
 		);
 		execFileSync('tsrs', ['--project', join(directory, 'tsconfig.json')], { cwd: directory, stdio: 'inherit' });
 	});
+	// Keep the unpinned test tools outside the packed consumer's dependencies.
+	const tools = join(directory, 'tools');
+	await mkdir(tools);
+	execFileSync('npm', ['install', '--no-save', '--ignore-scripts', '--no-package-lock', '--no-audit', '--no-fund', 'playwright', 'wrangler'], {
+		cwd: tools,
+		stdio: 'inherit',
+	});
+	const { chromium } = createRequire(join(tools, 'package.json'))('playwright');
+	execFileSync('npm', ['exec', '--no', '--', 'playwright', 'install', 'chromium'], { cwd: tools, stdio: 'inherit' });
+
 	await t.test('browser serves only index.js and wasm directory', async () => {
 		const requested: string[] = [];
 		const server = createServer(async (request, response) => {
@@ -256,7 +266,7 @@ export default {async fetch() {return Response.json(await probe());}};`,
 						: {}),
 				}),
 			);
-			const wrangler = fileURLToPath(new URL('../node_modules/wrangler/bin/wrangler.js', import.meta.url));
+			const wrangler = join(tools, 'node_modules/wrangler/bin/wrangler.js');
 			execFileSync(process.execPath, [
 				wrangler,
 				'deploy',

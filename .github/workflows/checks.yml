@@ -43,7 +43,7 @@ jobs:
 
       - name: Test
         run: |
-          npm run playwright -- install --with-deps chromium
+          npm exec -- playwright install-deps chromium
           mise run test
 
       - name: Package

@@ -43,8 +43,7 @@ fmt                   = { run = "kfmt", alias = ["f", "format"] }
 golint.run            = "golangci-lint run ./go/..."
 gotest.run            = "go test -race ./go/..."
 jstest.run            = "node --test index.test.ts"
-"browser:install".run = "npm run playwright -- install chromium"
-packagetest           = { run = "node --test tests/package.test.ts", depends = ["build", "browser:install"] }
+packagetest           = { run = "node --test tests/package.test.ts", depends = "build" }
 jstypes.run           = "tsrs -p tsconfig.json"
 rstest.run            = "cargo nextest run{{vars.cargo_locked}} --workspace"
 rstest.vars           = { cargo_locked = "{% if env.CI | default(value='false') == 'true' %} --locked{% endif %}" }
