@@ -98,6 +98,26 @@ func TestPeelManyBatchesMissingTargets(t *testing.T) {
 	}
 }
 
+func TestAdvertisementWithoutListRefs(t *testing.T) {
+	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected %s after discovery", r.Method)
+		}
+		respond(t, w, http.StatusOK, "application/x-git-upload-pack-advertisement", []byte("000eversion 2\n0000"))
+	})
+	err := shared.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
+		if ad, err := s.Advertisement(); ad != nil || err != nil {
+			t.Fatalf("v2 advertisement = %v, %v", ad, err)
+		}
+		_, err := s.ListRefs()
+		wantCode(t, err, CodeUnsupportedFeature, 0, "ls-refs")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLegacySessionReusesAdvertisement(t *testing.T) {
 	var requests atomic.Int32
 	server := serve(t, func(w http.ResponseWriter, r *http.Request) {

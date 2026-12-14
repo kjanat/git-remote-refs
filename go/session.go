@@ -122,6 +122,10 @@ func (s *Session) listRefs(prefixes []string, discoveryOnly bool) (*RefList, err
 	case git.ResultOptionRequestErrorOk:
 		request = r.Value
 	case git.ResultOptionRequestErrorErr:
+		// A v2 server can omit ls-refs and still support object fetches.
+		if feature, ok := r.Value.(git.ErrorUnsupportedFeature); discoveryOnly && ok && feature.Value == "ls-refs" {
+			return nil, nil
+		}
 		return nil, failure(r.Value)
 	default:
 		return nil, unexpected(result)
