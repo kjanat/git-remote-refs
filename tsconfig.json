@@ -27,6 +27,7 @@
 		"wasm-modules.d.ts",
 		"index.test.ts",
 		"scripts/build-javascript.ts",
+		"tests/browser.ts",
 		"tests/package.test.ts",
 		"native.ts",
 		"source-phase-wasm.ts"

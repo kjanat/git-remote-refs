@@ -37,14 +37,17 @@ jobs:
       - name: Build
         run: |
           npm ci --ignore-scripts
+          version=$(npm view playwright version)
+          echo "PLAYWRIGHT_DOCKER_VERSION=$version" >> "$GITHUB_ENV"
+          docker pull "mcr.microsoft.com/playwright:v${version}-noble" &
+          pull_pid=$!
           mise run build ::: component:build
           mise run go:generate
           git diff --exit-code
+          wait "$pull_pid"
 
       - name: Test
-        run: |
-          npm exec -- playwright install-deps chromium
-          mise run test
+        run: mise run test
 
       - name: Package
         env: { packages: &pkgs "${{ runner.temp }}/packages" }
