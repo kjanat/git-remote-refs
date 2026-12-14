@@ -78,6 +78,13 @@ impl Host {
             .unwrap()
     }
 
+    fn advertisement(&mut self, remote: ResourceAny) -> Result<Option<RefList>, Error> {
+        let git = self.bindings.kjanat_git_remote_refs_git();
+        git.remote()
+            .call_advertisement(&mut self.store, remote)
+            .unwrap()
+    }
+
     fn list_request(
         &mut self,
         remote: ResourceAny,
@@ -274,7 +281,13 @@ fn lists_refs_over_protocol_v2() {
             symref_target: None,
         })
     );
-    let tags = host.list(remote, &["refs/tags/v"], true);
+    let request = host
+        .list_request(remote, &["refs/tags/v".into()])
+        .unwrap()
+        .unwrap();
+    assert_eq!(host.advertisement(remote), Ok(None));
+    host.accept_list(remote, &send(&request, true)).unwrap();
+    let tags = host.refs(remote).unwrap();
     assert_eq!(names(&tags.refs), ["refs/tags/v2"]);
     assert_eq!(tags.prefixes, Some(vec!["refs/tags/v".into()]));
     let empty = host.discover("empty", true);
@@ -289,8 +302,11 @@ fn protocol_v0_listing_matches_v2() {
     let v0 = host.discover("sha1", false);
     assert_eq!(host.list_request(v0, &[]).unwrap(), None);
     let v2 = host.discover("sha1", true);
-    assert_eq!(host.list(v0, &[], false), host.list(v2, &[], true));
+    let all = host.list(v2, &[], true);
+    assert_eq!(host.list(v0, &[], false), all);
     let heads = host.list(v0, &["refs/heads/"], false);
+    assert_eq!(host.advertisement(v0), Ok(Some(all)));
+    assert_eq!(host.refs(v0).unwrap(), heads);
     assert_eq!(
         names(&heads.refs),
         [
@@ -454,6 +470,7 @@ fn refuses_work_before_discovery() {
     let oid = vec!["1".repeat(40)];
     let reply = packfile(&[]);
     let not_ready: Result<(), Error> = Err(Error::Protocol("discovery has not completed".into()));
+    assert_eq!(host.advertisement(remote).map(|_| ()), not_ready);
     assert_eq!(host.refs(remote).map(|_| ()), not_ready);
     assert_eq!(host.resolve(remote, "main").map(|_| ()), not_ready);
     assert_eq!(host.list_request(remote, &[]).map(|_| ()), not_ready);

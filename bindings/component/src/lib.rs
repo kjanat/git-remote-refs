@@ -258,6 +258,19 @@ impl GuestRemote for Remote {
         Ok(())
     }
 
+    fn advertisement(&self) -> Result<Option<RefList>, Error> {
+        match self
+            .state
+            .borrow()
+            .discovery
+            .as_ref()
+            .ok_or_else(not_ready)?
+        {
+            Discovery::V0(list) => Ok(Some(list.into())),
+            Discovery::V2(_) => Ok(None),
+        }
+    }
+
     fn list_request(&self, prefixes: Vec<String>) -> Result<Option<Request>, Error> {
         let mut state = self.state.borrow_mut();
         let borrowed: Vec<&str> = prefixes.iter().map(String::as_str).collect();

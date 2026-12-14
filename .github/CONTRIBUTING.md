@@ -20,7 +20,7 @@ mise deps
 | `mise run fmt`             | Format the repository before submitting a PR.                                                          |
 | `mise run build`           | Build the Wasm bindings and TypeScript output for npm.                                                 |
 | `mise run component:build` | Rebuild the component embedded at `go/git-remote-refs.wasm`.                                           |
-| `mise run go:generate`     | Regenerate Go bindings from the [WIT interface](../bindings/component/wit/world.wit).                  |
+| `mise run go:generate`     | Rebuild Go bindings and the host contract from [WIT](../bindings/component/wit/world.wit).             |
 | `mise run test`            | Build both Wasm targets, type-check TypeScript, run JS and Rust tests, run Go race tests, and lint Go. |
 
 For a shorter feedback loop, use `mise run rstest` for Rust. After building the
@@ -31,6 +31,9 @@ npm package, use `mise run jstypes` or `mise run jstest`. For Go, use
 
 `mise run go:generate` uses the prebuilt `wacogo-witgen` binary. Keep its
 version in `mise.toml` aligned with `github.com/kjanat/wacogo` in `go/go.mod`.
+The same command uses `wasm-tools` to rebuild `go/git-host.wasm` from the
+`host` world. The Go runtime reads its import types to check the guest's
+exports at load time. It never executes this component.
 
 After changing Rust code, Cargo dependencies, or the WIT interface, run:
 

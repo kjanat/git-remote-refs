@@ -7,7 +7,26 @@ import (
 	"github.com/kjanat/git-remote-refs/go/internal/kjanat/git-remote-refs/git"
 )
 
-const maxTagChain = 16
+const (
+	maxTagChain = 16
+	// Match the decoder's object count limit across all packs in a call.
+	maxBatchObjects = 100_000
+	// Each split adds two fetches. Share the budget across all peel rounds.
+	maxBatchSplits = 8
+)
+
+type objectBatch struct {
+	objects map[string]Object
+	splits  int
+}
+
+func (b *objectBatch) put(oid string, obj Object) error {
+	b.objects[oid] = obj
+	if len(b.objects) > maxBatchObjects {
+		return &Error{Code: CodeLimitExceeded, Detail: "batch object count"}
+	}
+	return nil
+}
 
 // GetObject fetches an exact OID without listing refs or following tags.
 func (s *Session) GetObject(oid string) (Object, error) {
@@ -20,15 +39,16 @@ func (s *Session) GetObject(oid string) (Object, error) {
 
 // GetObjects batches distinct OIDs and returns objects in input order.
 // Duplicate IDs share an object. If a filtered pack omits a requested object,
-// smaller batches recover it. Errors fail the entire call.
+// the client tries smaller batches up to eight splits per call. Errors fail
+// the entire call. Use smaller inputs if a batch exceeds the split limit.
 func (s *Session) GetObjects(oids ...string) ([]Object, error) {
-	pack, err := s.fetch(oids)
-	if err != nil {
+	batch := objectBatch{objects: make(map[string]Object)}
+	if err := batch.fetch(s, oids); err != nil {
 		return nil, err
 	}
 	result := make([]Object, len(oids))
 	for i, oid := range oids {
-		result[i] = pack[strings.ToLower(oid)]
+		result[i] = batch.objects[strings.ToLower(oid)]
 	}
 	return result, nil
 }
@@ -43,8 +63,9 @@ func (s *Session) Peel(oid string) (*Peeled, error) {
 }
 
 // PeelMany returns a chain for each input OID in order, or no results on
-// error. It follows links already in the pack and batches any missing
-// targets into one fetch per round. Chains may share underlying objects.
+// error. Each round follows links in all packs verified so far and batches
+// missing targets together. Chains share objects and the eight-split budget
+// for recovering incomplete packs. No objects persist in the session.
 func (s *Session) PeelMany(oids ...string) ([]*Peeled, error) {
 	if len(oids) == 0 {
 		return nil, &Error{Code: CodeInvalidObjectID}
@@ -55,10 +76,10 @@ func (s *Session) PeelMany(oids ...string) ([]*Peeled, error) {
 		chains[i] = &Peeled{}
 		next[i] = strings.ToLower(oid)
 	}
+	batch := objectBatch{objects: make(map[string]Object)}
 	pending := oids
 	for len(pending) > 0 {
-		pack, err := s.fetch(pending)
-		if err != nil {
+		if err := batch.fetch(s, pending); err != nil {
 			return nil, err
 		}
 		pending = nil
@@ -66,12 +87,13 @@ func (s *Session) PeelMany(oids ...string) ([]*Peeled, error) {
 			if id == "" {
 				continue
 			}
-			next[i], err = advanceChain(chains[i], id, pack)
+			target, err := advanceChain(chains[i], id, batch.objects)
 			if err != nil {
 				return nil, err
 			}
-			if next[i] != "" {
-				pending = append(pending, next[i])
+			next[i] = target
+			if target != "" {
+				pending = append(pending, target)
 			}
 		}
 	}
@@ -98,26 +120,25 @@ func advanceChain(chain *Peeled, id string, pack map[string]Object) (string, err
 	}
 }
 
-func (s *Session) fetch(ids []string) (map[string]Object, error) {
+func (b *objectBatch) fetch(s *Session, ids []string) error {
 	if len(ids) == 0 {
-		return nil, &Error{Code: CodeInvalidObjectID}
+		return &Error{Code: CodeInvalidObjectID}
 	}
-	objects := make(map[string]Object, len(ids))
-	oids := make([]string, 0, len(ids))
+	oids := make([]string, 0, min(len(ids), maxBatchObjects))
 	for _, id := range ids {
 		oid := strings.ToLower(id)
-		if _, ok := objects[oid]; !ok {
-			objects[oid] = nil
-			oids = append(oids, oid)
+		if _, ok := b.objects[oid]; ok {
+			continue
 		}
+		if err := b.put(oid, nil); err != nil {
+			return err
+		}
+		oids = append(oids, oid)
 	}
-	if err := s.fetchInto(oids, objects); err != nil {
-		return nil, err
-	}
-	return objects, nil
+	return b.fetchInto(s, oids)
 }
 
-func (s *Session) fetchInto(oids []string, objects map[string]Object) error {
+func (b *objectBatch) fetchInto(s *Session, oids []string) error {
 	if err := s.ctx.Err(); err != nil {
 		return err
 	}
@@ -151,11 +172,15 @@ func (s *Session) fetchInto(oids []string, objects map[string]Object) error {
 		// commit is also wanted. Split only incomplete, verified packs.
 		// A rejected want, malformed pack or missing singleton is final.
 		if _, missing := r.Value.(git.ErrorMissingObject); missing && len(oids) > 1 {
+			if b.splits >= maxBatchSplits {
+				return &Error{Code: CodeLimitExceeded, Detail: "batch split limit"}
+			}
+			b.splits++
 			mid := len(oids) / 2
-			if err := s.fetchInto(oids[:mid], objects); err != nil {
+			if err := b.fetchInto(s, oids[:mid]); err != nil {
 				return err
 			}
-			return s.fetchInto(oids[mid:], objects)
+			return b.fetchInto(s, oids[mid:])
 		}
 		return failure(r.Value)
 	default:
@@ -172,13 +197,17 @@ func (s *Session) fetchInto(oids []string, objects map[string]Object) error {
 		if obj.ObjectID() != oids[i] {
 			return unexpected(want)
 		}
-		objects[oids[i]] = obj
+		b.objects[oids[i]] = obj
 	}
 	for _, entry := range fetched.Objects {
-		if objects[entry.F0] != nil {
+		if b.objects[entry.F0] != nil {
 			continue
 		}
-		if objects[entry.F0], err = object(entry.F1); err != nil {
+		obj, err := object(entry.F1)
+		if err != nil {
+			return err
+		}
+		if err := b.put(entry.F0, obj); err != nil {
 			return err
 		}
 	}

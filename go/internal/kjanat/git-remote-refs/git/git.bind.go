@@ -104,6 +104,11 @@ func NewFactory(ctx context.Context, e *wacogo.Engine) (*Factory, error) {
 		Results: []host.ResultDecl{{Name: "", Type: host.Result{Err: typError_}}},
 	}, wrapRemoteAcceptList(f_))
 
+	b_.AddFunction("[method]remote.advertisement", &host.FuncType{
+		Params:  []host.Param{{Name: "self", Type: f_.remoteRT.Borrow()}},
+		Results: []host.ResultDecl{{Name: "", Type: host.Result{Ok: host.Option{Inner: typRefList_}, Err: typError_}}},
+	}, wrapRemoteAdvertisement(f_))
+
 	b_.AddFunction("[method]remote.discovery-request", &host.FuncType{
 		Params:  []host.Param{{Name: "self", Type: f_.remoteRT.Borrow()}},
 		Results: []host.ResultDecl{{Name: "", Type: typRequest_}},
@@ -1164,6 +1169,46 @@ func liftMemOptionListU8(ctx context.Context, caller, callee *host.CallContext, 
 	return out_, nil
 }
 
+func fromGoMemOptionRefList(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v OptionRefList) error {
+	if v.IsSome {
+		if ok_ := cc.Memory().WriteByte(ptr, 1); !ok_ {
+			return fmt.Errorf("wacogo/witgen: fromGoMemOptionRefList: discriminant: bad memory write")
+		}
+		if err_ := fromGoMemRefList(ctx, cc, h, ptr+4, v.Value); err_ != nil {
+			return err_
+		}
+	} else {
+		if ok_ := cc.Memory().WriteByte(ptr, 0); !ok_ {
+			return fmt.Errorf("wacogo/witgen: fromGoMemOptionRefList: discriminant: bad memory write")
+		}
+	}
+	return nil
+}
+
+func liftMemOptionRefList(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *gitWrapper, ty wacogo.Type, ptr uint32) (OptionRefList, error) {
+	optT_ := ty.(wacogo.TypeOption)
+	_ = optT_
+	var disc_ uint8
+	if tmp_, ok_ := callee.Memory().ReadByte(ptr); !ok_ {
+		return OptionRefList{}, fmt.Errorf("wacogo/witgen: liftMemOptionRefList: discriminant: bad memory read")
+	} else {
+		disc_ = tmp_
+	}
+	var out_ OptionRefList
+	if disc_ > 1 {
+		return OptionRefList{}, fmt.Errorf("invalid discriminant %d", disc_)
+	}
+	if disc_ != 0 {
+		out_.IsSome = true
+		if tmp_, err_ := liftMemRefList(ctx, caller, callee, h, w_, optT_.Inner, ptr+4); err_ != nil {
+			return OptionRefList{}, err_
+		} else {
+			out_.Value = tmp_
+		}
+	}
+	return out_, nil
+}
+
 func fromGoMemOptionRequest(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v OptionRequest) error {
 	if v.IsSome {
 		if ok_ := cc.Memory().WriteByte(ptr, 1); !ok_ {
@@ -1704,6 +1749,74 @@ func liftMemResultListStringError(ctx context.Context, caller, callee *host.Call
 		errVal_ = tmp_
 	}
 	return ResultListStringErrorErr{Value: errVal_}, nil
+}
+
+func normalizeResultOptionRefListError(v ResultOptionRefListError) ResultOptionRefListError {
+	switch p := v.(type) {
+	case *ResultOptionRefListErrorOk:
+		if p != nil {
+			return *p
+		}
+	case *ResultOptionRefListErrorErr:
+		if p != nil {
+			return *p
+		}
+	default:
+		return v
+	}
+	return nil
+}
+
+func fromGoMemResultOptionRefListError(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v ResultOptionRefListError) error {
+	switch x := normalizeResultOptionRefListError(v).(type) {
+	case ResultOptionRefListErrorOk:
+		if ok_ := cc.Memory().WriteByte(ptr, 0); !ok_ {
+			return fmt.Errorf("wacogo/witgen: fromGoMemResultOptionRefListError: discriminant: bad memory write")
+		}
+		if err_ := fromGoMemOptionRefList(ctx, cc, h, ptr+4, x.Value); err_ != nil {
+			return err_
+		}
+	case ResultOptionRefListErrorErr:
+		if ok_ := cc.Memory().WriteByte(ptr, 1); !ok_ {
+			return fmt.Errorf("wacogo/witgen: fromGoMemResultOptionRefListError: discriminant: bad memory write")
+		}
+		if err_ := fromGoMemError(ctx, cc, h, ptr+4, x.Value); err_ != nil {
+			return err_
+		}
+	default:
+		return fmt.Errorf("wacogo/witgen: fromGoMemResultOptionRefListError: unknown result case")
+	}
+	return nil
+}
+
+func liftMemResultOptionRefListError(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *gitWrapper, ty wacogo.Type, ptr uint32) (ResultOptionRefListError, error) {
+	resT_ := ty.(wacogo.TypeResult)
+	_ = resT_
+	var disc_ uint8
+	if tmp_, ok_ := callee.Memory().ReadByte(ptr); !ok_ {
+		return nil, fmt.Errorf("wacogo/witgen: liftMemResultOptionRefListError: discriminant: bad memory read")
+	} else {
+		disc_ = tmp_
+	}
+	if disc_ > 1 {
+		return nil, fmt.Errorf("invalid discriminant %d", disc_)
+	}
+	if disc_ == 0 {
+		var okVal_ OptionRefList
+		if tmp_, err_ := liftMemOptionRefList(ctx, caller, callee, h, w_, resT_.Ok, ptr+4); err_ != nil {
+			return nil, err_
+		} else {
+			okVal_ = tmp_
+		}
+		return ResultOptionRefListErrorOk{Value: okVal_}, nil
+	}
+	var errVal_ Error
+	if tmp_, err_ := liftMemError(ctx, caller, callee, h, w_, resT_.Err, ptr+4); err_ != nil {
+		return nil, err_
+	} else {
+		errVal_ = tmp_
+	}
+	return ResultOptionRefListErrorErr{Value: errVal_}, nil
 }
 
 func normalizeResultOptionRequestError(v ResultOptionRequestError) ResultOptionRequestError {
@@ -2627,6 +2740,31 @@ func wrapRemoteAcceptList(f *Factory) host.Func {
 			return fmt.Errorf("wacogo/witgen: [method]remote.accept-list: impl returned error: %w", implErr_)
 		}
 		if err_ := fromGoMemResult_Error(ctx, cc, h, outPtr_, result_); err_ != nil {
+			return err_
+		}
+		stack[0] = uint64(outPtr_)
+		return nil
+	}
+}
+
+func wrapRemoteAdvertisement(f *Factory) host.Func {
+	return func(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64) error {
+		fnType_ := cc.Instance().ExportedFunc("[method]remote.advertisement").Type()
+		_ = fnType_
+		selfObj_, ok_ := h.LookupResource(host.ExternHandle(uint32(stack[0])))
+		if !ok_ {
+			return fmt.Errorf("wacogo/witgen: [method]remote.advertisement: missing rep")
+		}
+		self_ := selfObj_.(Remote)
+		outPtr_, rerr_ := cc.Realloc(ctx, 0, 0, 4, 40)
+		if rerr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]remote.advertisement: realloc failed: %w", rerr_)
+		}
+		result_, implErr_ := self_.Advertisement(ctx)
+		if implErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]remote.advertisement: impl returned error: %w", implErr_)
+		}
+		if err_ := fromGoMemResultOptionRefListError(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
 		}
 		stack[0] = uint64(outPtr_)

@@ -937,6 +937,10 @@ type faultyRemote struct {
 
 func (r faultyRemote) Drop(ctx context.Context) error { return r.real.Drop(ctx) }
 
+func (r faultyRemote) Advertisement(ctx context.Context) (git.ResultOptionRefListError, error) {
+	return inject(r.f, "Advertisement", func() (git.ResultOptionRefListError, error) { return r.real.Advertisement(ctx) })
+}
+
 func (r faultyRemote) AcceptDiscovery(ctx context.Context, response git.Response) (git.Result_Error, error) {
 	return inject(r.f, "AcceptDiscovery", func() (git.Result_Error, error) { return r.real.AcceptDiscovery(ctx, response) })
 }
@@ -994,6 +998,12 @@ func TestComponentFailures(t *testing.T) {
 			return err
 		},
 		"advertisement": func(c *Client) error { _, err := c.ParseAdvertisement(ctx, []byte("0000")); return err },
+		"discovery": func(c *Client) error {
+			return c.WithSession(ctx, repo(v2, "sha1"), func(s *Session) error {
+				_, err := s.Advertisement()
+				return err
+			})
+		},
 	}
 	unexpected := "unexpected component value"
 	for _, tc := range []struct {
@@ -1008,6 +1018,9 @@ func TestComponentFailures(t *testing.T) {
 		{"resolve", "Candidates", 1, nil, nil, unexpected},
 		{"advertisement", "ParseAdvertisement", 1, nil, errInjected, ""},
 		{"advertisement", "ParseAdvertisement", 1, nil, nil, unexpected},
+		{"discovery", "Advertisement", 1, nil, errInjected, ""},
+		{"discovery", "Advertisement", 1, nil, nil, unexpected},
+		{"discovery", "Advertisement", 1, git.ResultOptionRefListErrorErr{Value: git.ErrorNotSmartHTTP{}}, nil, "not-smart-http"},
 		{"list", "NewRemote", 1, nil, errInjected, ""},
 		{"list", "NewRemote", 1, nil, nil, unexpected},
 		{"list", "DiscoveryRequest", 1, nil, errInjected, ""},

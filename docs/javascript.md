@@ -55,6 +55,12 @@ The `git-remote-refs/wasm` subpath exports the raw WebAssembly file for direct i
 }
 ```
 
-`init()` returns the shared initialization promise. To supply your own WebAssembly module or bytes, call `init({ module_or_path: moduleOrBytes })` before the first remote operation. If you only use the synchronous `parseAdvertisement` helper, call `await init()` first.
-
 Browsers, including Chromium, use the default URL loader. Serve the package's `wasm/` directory next to `index.js`, and route requests through an origin that allows cross-origin reads.
+
+### Initialization and retries
+
+The first remote operation starts WebAssembly initialization automatically. To supply your own module or bytes, call `init({ module_or_path: moduleOrBytes })` first. The synchronous `parseAdvertisement` helper requires `await init()` before use.
+
+Concurrent calls share one initialization promise per loaded package instance. While initialization is pending and after it succeeds, `init()` returns that same promise and ignores later inputs. If initialization fails, all waiting calls receive the same error. You can then retry with corrected bytes or a compiled module.
+
+Node.js and Deno manage their own native module caches. A missing file may load after you restore it, but a module that threw during evaluation can keep failing in the same process. In that case, pass valid bytes or a compiled module to `init` to bypass the native import, or restart the process after repairing the installation.

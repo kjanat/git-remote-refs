@@ -3,6 +3,7 @@ package gitremoterefs
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"errors"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kjanat/wacogo"
 	"github.com/kjanat/wacogo/wasi"
@@ -146,6 +148,76 @@ func TestLegacySessionReusesAdvertisement(t *testing.T) {
 	}
 }
 
+func TestSessionRelistsAfterFailure(t *testing.T) {
+	first, last := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	var listings atomic.Int32
+	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			backend.ServeHTTP(w, r)
+			return
+		}
+		oid := first
+		switch listings.Add(1) {
+		case 2:
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		case 3:
+			oid = last
+		}
+		respond(t, w, http.StatusOK, resultT, append(pkt([]byte(oid+" refs/heads/main\n")), "0000"...))
+	})
+	err := shared.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
+		for _, want := range []string{first, "", last} {
+			got, err := s.Resolve("main")
+			if want == "" {
+				wantCode(t, err, CodeHTTP, http.StatusServiceUnavailable, "")
+				if got != nil {
+					t.Fatalf("failed listing returned stale result %v", got)
+				}
+				continue
+			}
+			if match, ok := got.(*RefMatch); err != nil || !ok || match.Ref.OID != want {
+				t.Fatalf("Resolve = %v, %v, want %s", got, err, want)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionCancellationInFlight(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var interrupted atomic.Bool
+	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && !interrupted.Swap(true) {
+			// Drain the request so net/http can observe the client disconnect.
+			if _, err := io.Copy(io.Discard, r.Body); err != nil {
+				t.Error(err)
+				return
+			}
+			cancel()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+				t.Error("listing was still in flight after cancellation")
+			}
+			return
+		}
+		backend.ServeHTTP(w, r)
+	})
+	url := repo(server, "sha1")
+	if _, err := shared.ListRefs(ctx, url); !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupted listing = %v", err)
+	}
+	ref, ok, err := shared.GetRef(t.Context(), url, "refs/heads/main")
+	if err != nil || !ok || ref.OID != rev(t, "sha1", "main") {
+		t.Fatalf("fresh session = %v, %t, %v", ref, ok, err)
+	}
+}
+
 func TestSessionLifetime(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -232,14 +304,44 @@ func TestRuntimeClients(t *testing.T) {
 	}
 }
 
+//go:generate wasm-tools parse testdata/preview3-counter.wat -o testdata/preview3-counter.wasm
+//go:embed testdata/preview3-counter.wasm
+var preview3Counter []byte
+
 func TestLoadRuntimeSharesPreview3Engine(t *testing.T) {
 	ctx := t.Context()
-	engine := wacogo.NewEngine(ctx, wacogo.WithAsync())
-	defer func() {
-		if err := engine.Close(ctx); err != nil {
+	closeResource := func(closeFn func(context.Context) error) {
+		t.Helper()
+		if err := closeFn(ctx); err != nil {
 			t.Error(err)
 		}
-	}()
+	}
+	engine := wacogo.NewEngine(ctx, wacogo.WithAsync())
+	defer closeResource(engine.Close)
+	world, err := wasi.NewPreview3World(ctx, engine, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeResource(world.Close)
+	counter, err := engine.LoadComponent(ctx, bytes.NewReader(preview3Counter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeResource(counter.Close)
+	guest, err := counter.Instantiate(ctx, world.Imports()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeResource(guest.Close)
+	// Each call awaits the WASI clock, then increments a guest global.
+	next := guest.ExportedFunc("next")
+	checkCounter := func(want wacogo.ValU32) {
+		t.Helper()
+		if got, err := next.Call(ctx); err != nil || len(got) != 1 || got[0] != want {
+			t.Fatalf("next() = %v, %v, want [%d]", got, err, want)
+		}
+	}
+
 	runtime, err := LoadRuntime(ctx, engine, bytes.NewReader(component))
 	if err != nil {
 		t.Fatal(err)
@@ -251,15 +353,9 @@ func TestLoadRuntimeSharesPreview3Engine(t *testing.T) {
 	if ref, ok, err := client.GetRef(ctx, repo(v2, "sha1"), "refs/heads/main"); err != nil || !ok || ref.OID != rev(t, "sha1", "main") {
 		t.Fatalf("ref=%v found=%v err=%v", ref, ok, err)
 	}
+	checkCounter(1)
 	if err := runtime.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// Closing the Git runtime must leave the host free to link async guests.
-	world, err := wasi.NewPreview3World(ctx, engine, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := world.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	checkCounter(2)
 }

@@ -1,40 +1,141 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import * as browserAPI from '../index.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const consumer = `
-import { getRef, init } from 'git-remote-refs';
-export async function probe() {
+import * as api from 'git-remote-refs';
+const { getRef, init } = api;
+async function lookup(repo, digit) {
   const packet = line => (new TextEncoder().encode(line).length + 4).toString(16).padStart(4, '0') + line;
   const discovery = packet('# service=git-upload-pack\\n') + '0000' + packet('version 2\\n') + packet('ls-refs\\n') + '0000';
-  const refs = packet('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa HEAD symref-target:refs/heads/main\\n') + '0000';
+  const refs = packet(digit.repeat(40) + ' HEAD symref-target:refs/heads/main\\n') + '0000';
   const requests = [];
-  const head = await getRef('https://github.com/example/repo.git', 'HEAD', {
+  const head = await getRef('https://github.com/example/' + repo + '.git', 'HEAD', {
     fetch: async (url, options) => {
       requests.push([url, options.method]);
       return new Response(options.method === 'GET' ? discovery : refs, {headers: {'content-type': options.method === 'GET' ? 'application/x-git-upload-pack-advertisement' : 'application/x-git-upload-pack-result'}});
     },
   });
-  return {head, requests, sameInitialization: (await init()) === (await init())};
+  return {head, requests};
+}
+export async function probe() {
+  const pending = Promise.all([lookup('one', 'a'), lookup('two', 'b')]);
+  const first = init();
+  if (first !== init()) throw new Error('Pending initialization was not shared');
+  const results = await pending;
+  if (first !== init({module_or_path: new Uint8Array()})) throw new Error('Initialization was replaced');
+  return { exports: Object.keys(api).sort(), results };
 }
 `;
 
 function verifyProbe(output: string): void {
 	const result: unknown = JSON.parse(output);
 	assert.deepEqual(result, {
-		head: { oid: 'a'.repeat(40), symrefTarget: 'refs/heads/main' },
-		requests: [
-			['https://github.com/example/repo.git/info/refs?service=git-upload-pack', 'GET'],
-			['https://github.com/example/repo.git/git-upload-pack', 'POST'],
-		],
-		sameInitialization: true,
+		exports: Object.keys(browserAPI).sort(),
+		results: ['one', 'two'].map((repo, i) => ({
+			head: { oid: (i === 0 ? 'a' : 'b').repeat(40), symrefTarget: 'refs/heads/main' },
+			requests: [
+				[`https://github.com/example/${repo}.git/info/refs?service=git-upload-pack`, 'GET'],
+				[`https://github.com/example/${repo}.git/git-upload-pack`, 'POST'],
+			],
+		})),
 	});
 }
+
+// Wrangler launches workerd and may exit before its descendants. Wait for the
+// entire process group to disappear, even when the group leader has exited.
+async function stopWorker(pid: number, grace: number) {
+	for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
+		try {
+			process.kill(-pid, signal);
+			const deadline = performance.now() + (signal === 'SIGTERM' ? grace : 2_000);
+			do {
+				await delay(25);
+				process.kill(-pid, 0);
+			} while (performance.now() < deadline);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
+			throw error;
+		}
+	}
+	throw new Error(`Wrangler process group ${pid} survived SIGKILL`);
+}
+
+async function workerProbe(args: string[], cwd: string, requestTimeout = 10_000, grace = 2_000): Promise<string> {
+	const runtime = spawn(process.execPath, args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+	const ready = Promise.withResolvers<string>();
+	const stopped = new AbortController();
+	let output = '';
+	const fail = (error: Error) => {
+		ready.reject(error);
+		stopped.abort(error);
+	};
+	const timeout = setTimeout(() => fail(new Error('Wrangler did not start within 30 seconds: ' + output)), 30_000);
+	const inspect = (chunk: Buffer) => {
+		output = (output + chunk.toString()).slice(-8192);
+		const address = /Ready on (http:\/\/[^\s]+)/.exec(output)?.[1];
+		if (address) ready.resolve(address);
+	};
+	runtime.stdout.on('data', inspect);
+	runtime.stderr.on('data', inspect);
+	runtime.on('error', fail);
+	runtime.once('exit', (code, signal) => fail(new Error(`Wrangler exited ${signal ?? code}: ${output}`)));
+	try {
+		const address = await ready.promise;
+		clearTimeout(timeout);
+		const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(requestTimeout)]);
+		const response = await fetch(address, { signal });
+		assert.equal(response.status, 200);
+		return await response.text();
+	} finally {
+		clearTimeout(timeout);
+		runtime.stdout.destroy();
+		runtime.stderr.destroy();
+		runtime.unref();
+		if (runtime.pid !== undefined) await stopWorker(runtime.pid, grace);
+	}
+}
+
+test('Worker probe handles failed startup and early exit', async () => {
+	await assert.rejects(workerProbe([], join(root, 'nonexistent-directory')), { code: 'ENOENT' });
+	await assert.rejects(workerProbe(['-e', 'process.exit(7)'], root), /Wrangler exited 7/);
+});
+
+test('Worker probe aborts a stalled response and kills a descendant that ignores SIGTERM', async t => {
+	let descendant: number | undefined;
+	const server = createServer((request, response) => {
+		descendant = Number(request.url?.slice(1));
+		response.write('unfinished body');
+	});
+	server.listen(0, '127.0.0.1');
+	await once(server, 'listening');
+	t.after(() => {
+		server.closeAllConnections();
+		server.close();
+	});
+	const address = server.address();
+	assert.ok(address && typeof address !== 'string');
+	const child = `
+		process.on('SIGTERM', () => {});
+		console.log('Ready on http://127.0.0.1:${address.port}/' + process.pid);
+		setTimeout(() => process.exit(), 30_000);
+	`;
+	const parent = `require('node:child_process').spawn(process.execPath, ['-e', ${
+		JSON.stringify(child)
+	}], {stdio: 'inherit'});`;
+	await assert.rejects(workerProbe(['-e', parent], root, 500, 100), { name: 'TimeoutError' });
+	const pid = descendant;
+	assert.ok(pid);
+	assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+});
 
 test('packed public entry works in Node, Bun, Deno, browser and workerd', async t => {
 	await mkdir(join(root, 'target'), { recursive: true });
@@ -55,7 +156,6 @@ test('packed public entry works in Node, Bun, Deno, browser and workerd', async 
 		cwd: directory,
 		stdio: 'pipe',
 	});
-	const installed = join(directory, 'node_modules/git-remote-refs');
 	await writeFile(join(directory, 'consumer.mjs'), consumer);
 	await writeFile(
 		join(directory, 'automatic.mjs'),
@@ -64,10 +164,23 @@ test('packed public entry works in Node, Bun, Deno, browser and workerd', async 
 	await writeFile(
 		join(directory, 'explicit.mjs'),
 		`
-import { init } from 'git-remote-refs';
+import assert from 'node:assert/strict';
+import { getRef, init } from 'git-remote-refs';
 import { readFile } from 'node:fs/promises';
 import { probe } from './consumer.mjs';
-await init({module_or_path: await readFile(new URL(import.meta.resolve('git-remote-refs/wasm')))});
+const bytes = await readFile(new URL(import.meta.resolve('git-remote-refs/wasm')));
+const failure = init({module_or_path: Uint8Array.of(0xff)});
+assert.equal(failure, init({module_or_path: bytes}));
+const lookup = getRef('https://example.com/a.git', 'HEAD', {fetch: () => assert.fail('Unexpected request')});
+const [first, other] = await Promise.allSettled([failure, lookup]);
+assert.equal(first.status, 'rejected');
+assert.ok(first.reason instanceof WebAssembly.CompileError);
+assert.equal(other.status, 'rejected');
+assert.equal(other.reason, first.reason);
+const retry = init({module_or_path: bytes});
+assert.notEqual(retry, failure);
+assert.equal(retry, init());
+await retry;
 console.log(JSON.stringify(await probe()));
 `,
 	);
@@ -108,18 +221,50 @@ console.log(JSON.stringify(await probe()));
 		);
 	});
 
-	await t.test('native loader propagates missing module errors', async () => {
-		const module = join(installed, 'source-phase-wasm.js');
+	await t.test('native import can retry after a missing module is restored', async () => {
 		await writeFile(
 			join(directory, 'missing-native-module.mjs'),
-			"import assert from 'node:assert/strict'; import {init} from 'git-remote-refs'; await assert.rejects(init(), {code:'ERR_MODULE_NOT_FOUND'});",
+			`
+import assert from 'node:assert/strict';
+import { rename } from 'node:fs/promises';
+import { init } from 'git-remote-refs';
+import { probe } from './consumer.mjs';
+const file = new URL('./source-phase-wasm.js', import.meta.resolve('git-remote-refs'));
+const saved = new URL(file.href + '.saved');
+await rename(file, saved);
+try {
+  await assert.rejects(init(), {code: 'ERR_MODULE_NOT_FOUND'});
+} finally {
+  await rename(saved, file);
+}
+await init();
+console.log(JSON.stringify(await probe()));
+`,
 		);
-		await rename(module, module + '.saved');
-		try {
-			execFileSync(process.execPath, ['missing-native-module.mjs'], { cwd: directory, stdio: 'inherit' });
-		} finally {
-			await rename(module + '.saved', module);
-		}
+		verifyProbe(execFileSync(process.execPath, ['missing-native-module.mjs'], { cwd: directory, encoding: 'utf8' }));
+	});
+	await t.test('explicit bytes bypass a cached native module evaluation failure', async () => {
+		await writeFile(
+			join(directory, 'cached-failure.mjs'),
+			`
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { init } from 'git-remote-refs';
+import { probe } from './consumer.mjs';
+const file = new URL('./source-phase-wasm.js', import.meta.resolve('git-remote-refs'));
+const original = await readFile(file);
+await writeFile(file, "throw new Error('module evaluation failed');");
+try {
+  await assert.rejects(init(), /module evaluation failed/);
+} finally {
+  await writeFile(file, original);
+}
+await assert.rejects(init(), /module evaluation failed/);
+await init({module_or_path: await readFile(new URL(import.meta.resolve('git-remote-refs/wasm')))});
+console.log(JSON.stringify(await probe()));
+`,
+		);
+		verifyProbe(execFileSync(process.execPath, ['cached-failure.mjs'], { cwd: directory, encoding: 'utf8' }));
 	});
 	await t.test('Deno public import initializes without filesystem permissions', async () => {
 		await writeFile(
@@ -269,46 +414,18 @@ export default {async fetch() {return Response.json(await probe());}};`,
 			], { cwd: directory, stdio: 'pipe' });
 			const emitted = await readdir(join(directory, 'bundle'));
 			assert.ok(emitted.some(name => name.endsWith('.wasm')));
-			const runtime = spawn(process.execPath, [
-				wrangler,
-				'dev',
-				'--config',
-				join(directory, 'wrangler.json'),
-				'--port',
-				'0',
-			], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
-			try {
-				const address = await new Promise<string>((resolve, reject) => {
-					let output = '';
-					const timeout = setTimeout(
-						() => reject(new Error('Wrangler did not start within 30 seconds: ' + output)),
-						30_000,
-					);
-					const inspect = (chunk: Buffer) => {
-						output += chunk.toString();
-						const match = /Ready on (http:\/\/[^\s]+)/.exec(output);
-						if (match?.[1]) {
-							clearTimeout(timeout);
-							resolve(match[1]);
-						}
-					};
-					runtime.stdout.on('data', inspect);
-					runtime.stderr.on('data', inspect);
-					runtime.once('exit', code => {
-						clearTimeout(timeout);
-						reject(new Error('Wrangler exited ' + code + ': ' + output));
-					});
-				});
-				const response = await fetch(address);
-				assert.equal(response.status, 200);
-				verifyProbe(await response.text());
-			} finally {
-				if (runtime.exitCode === null && runtime.signalCode === null) {
-					const exited = once(runtime, 'exit');
-					runtime.kill();
-					await exited;
-				}
-			}
+			verifyProbe(
+				await workerProbe([
+					wrangler,
+					'dev',
+					'--config',
+					join(directory, 'wrangler.json'),
+					'--port',
+					'0',
+					'--inspector-port',
+					'0',
+				], directory),
+			);
 		});
 	}
 });

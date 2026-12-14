@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sync/atomic"
@@ -12,10 +13,19 @@ import (
 	"github.com/kjanat/git-remote-refs/go/internal/kjanat/git-remote-refs/git"
 	"github.com/kjanat/wacogo"
 	"github.com/kjanat/wacogo/host"
+	"github.com/kjanat/wacogo/wasmparser"
 )
+
+const gitInterface = "kjanat:git-remote-refs/git"
 
 //go:embed git-remote-refs.wasm
 var component []byte
+
+// The same WIT world used by wacogo-witgen declares the imports to check.
+// Only its type information is read. The host component is never instantiated.
+//
+//go:embed git-host.wasm
+var hostContract []byte
 
 var errClosed = errors.New("git-remote-refs: client or runtime is closed")
 
@@ -47,7 +57,8 @@ func NewRuntime(ctx context.Context) (*Runtime, error) {
 }
 
 // LoadRuntime loads a trusted git-remote-refs component into a caller-owned
-// engine. An async host can share its engine with other Preview 3 components.
+// engine and checks its exports against the Go bindings' WIT interface.
+// An async host can share its engine with other Preview 3 components.
 // Close the runtime before closing the engine. The caller owns the reader.
 func LoadRuntime(ctx context.Context, engine *wacogo.Engine, wasm io.Reader) (*Runtime, error) {
 	if err := ctx.Err(); err != nil {
@@ -88,7 +99,36 @@ func (r *Runtime) load(ctx context.Context, wasm io.Reader) (err error) {
 	if r.compiled, err = r.engine.LoadComponent(ctx, wasm); err != nil {
 		return err
 	}
-	return r.with(ctx, func(git.Git) error { return nil })
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	guest, err := r.compiled.Instantiate(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, guest.Close(context.WithoutCancel(ctx))) }()
+	exported := guest.ExportedInstance(gitInterface)
+	if exported == nil || exported.ParserInstanceType() == nil {
+		return errors.New("git-remote-refs: component does not export " + gitInterface)
+	}
+	return checkGitInterface(exported.ParserInstanceType())
+}
+
+func checkGitInterface(actual *wasmparser.InstanceType) error {
+	parser := wasmparser.NewValidatingParser(bytes.NewReader(hostContract), wasmparser.DefaultFeatures())
+	for {
+		_, err := parser.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("git-remote-refs: read host interface: %w", err)
+		}
+	}
+	if err := parser.TopLevelComponentType().CheckInstantiation(map[string]any{gitInterface: actual}); err != nil {
+		return fmt.Errorf("git-remote-refs: incompatible component: %w", err)
+	}
+	return nil
 }
 
 // Close releases the compiled component and any privately owned engine. Finish all operations on
@@ -122,11 +162,7 @@ func (r *Runtime) instantiate(ctx context.Context) (*instance, error) {
 	if i.guest, err = r.compiled.Instantiate(ctx); err != nil {
 		return fail(err)
 	}
-	exported := i.guest.ExportedInstance("kjanat:git-remote-refs/git")
-	if exported == nil {
-		return fail(errors.New("git-remote-refs: component does not export kjanat:git-remote-refs/git"))
-	}
-	i.git = git.WrapInstance(i.host, exported)
+	i.git = git.WrapInstance(i.host, i.guest.ExportedInstance(gitInterface))
 	if r.adapt != nil {
 		i.git = r.adapt(i.git)
 	}

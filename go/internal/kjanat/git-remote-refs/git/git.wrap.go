@@ -21,6 +21,7 @@ type gitWrapper struct {
 	fnRemoteAcceptDiscovery  *host.ExportedFunc
 	fnRemoteAcceptFetch      *host.ExportedFunc
 	fnRemoteAcceptList       *host.ExportedFunc
+	fnRemoteAdvertisement    *host.ExportedFunc
 	fnRemoteDiscoveryRequest *host.ExportedFunc
 	fnRemoteFetchRequest     *host.ExportedFunc
 	fnRemoteListRequest      *host.ExportedFunc
@@ -39,6 +40,7 @@ func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstan
 	w_.fnRemoteAcceptDiscovery = host.LookupExport(callee, "[method]remote.accept-discovery")
 	w_.fnRemoteAcceptFetch = host.LookupExport(callee, "[method]remote.accept-fetch")
 	w_.fnRemoteAcceptList = host.LookupExport(callee, "[method]remote.accept-list")
+	w_.fnRemoteAdvertisement = host.LookupExport(callee, "[method]remote.advertisement")
 	w_.fnRemoteDiscoveryRequest = host.LookupExport(callee, "[method]remote.discovery-request")
 	w_.fnRemoteFetchRequest = host.LookupExport(callee, "[method]remote.fetch-request")
 	w_.fnRemoteListRequest = host.LookupExport(callee, "[method]remote.list-request")
@@ -252,6 +254,45 @@ func (d_ *remoteRemote) AcceptList(ctx context.Context, response Response) (Resu
 			},
 			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemResult_Error(ctx, caller, callee, d_.w.callerInst, d_.w, d_.w.fnRemoteAcceptList.ResultType(0), uint32(stack[0])); err_ != nil {
+					return err_
+				} else {
+					resVal_ = v_
+				}
+				return nil
+			},
+		)
+		if callErr_ != nil {
+			return nil, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
+		}
+	}
+	return resVal_, nil
+}
+
+func (d_ *remoteRemote) Advertisement(ctx context.Context) (ResultOptionRefListError, error) {
+	var resVal_ ResultOptionRefListError
+	{
+		callErr_ := d_.w.fnRemoteAdvertisement.CallRaw(ctx, d_.w.callerInst,
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				{
+					tr_ := d_.w.fnRemoteAdvertisement.ParamType(0).(wacogo.TypeBorrow).ResourceType
+					callerH_, err_ := d_.h.bind(caller, d_.w.callerInst)
+					if err_ != nil {
+						return err_
+					}
+					srcH_, err_ := caller.LookupBorrowable(tr_, callerH_)
+					if err_ != nil {
+						return err_
+					}
+					dstH_, err_ := srcH_.LendTo(callee.TransferTarget(), callee.Task())
+					if err_ != nil {
+						return err_
+					}
+					stack[0] = uint64(dstH_.HandleID())
+				}
+				return nil
+			},
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				if v_, err_ := liftMemResultOptionRefListError(ctx, caller, callee, d_.w.callerInst, d_.w, d_.w.fnRemoteAdvertisement.ResultType(0), uint32(stack[0])); err_ != nil {
 					return err_
 				} else {
 					resVal_ = v_

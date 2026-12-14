@@ -38,7 +38,7 @@ console.log(tag.peeled); // 220b76cf…  commit
 
 ## Go
 
-Use a [Go client](https://github.com/kjanat/git-remote-refs/blob/master/docs/go.md) to follow two release tags to their commits in one batch.
+Follow two release tags to their commits in one batch. If you have tag names instead of object IDs, [list and fetch them in one session](https://github.com/kjanat/git-remote-refs/blob/master/docs/go.md#list-and-fetch-in-one-session) to share discovery.
 
 ```go
 const repo = "https://github.com/kjanat/actionlint.git"

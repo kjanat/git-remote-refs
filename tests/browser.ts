@@ -41,7 +41,7 @@ try {
 		await page.goto(`http://127.0.0.1:${address.port}/`);
 		await page.waitForFunction(() => document.body.textContent !== '');
 		process.stdout.write(await page.locator('body').innerText());
-		assert.ok(requested.includes('/wasm/git_remote_refs_wasm_bg.wasm'));
+		assert.equal(requested.filter(path => path === '/wasm/git_remote_refs_wasm_bg.wasm').length, 1);
 	} finally {
 		await browser.close();
 	}
