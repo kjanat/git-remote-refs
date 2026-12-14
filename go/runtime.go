@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"io"
 	"net/http"
 	"sync/atomic"
 
@@ -21,11 +22,12 @@ var errClosed = errors.New("git-remote-refs: client or runtime is closed")
 // Runtime holds the compiled WebAssembly component. It can be shared by
 // concurrent clients with different HTTP transports and response limits.
 type Runtime struct {
-	engine   *wacogo.Engine
-	factory  *git.Factory
-	compiled *wacogo.Component
-	adapt    func(git.Git) git.Git
-	closed   atomic.Bool
+	engine     *wacogo.Engine
+	ownsEngine bool
+	factory    *git.Factory
+	compiled   *wacogo.Component
+	adapt      func(git.Git) git.Git
+	closed     atomic.Bool
 }
 
 type stub struct{ git.Git }
@@ -41,8 +43,25 @@ func NewRuntime(ctx context.Context) (*Runtime, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	r := &Runtime{engine: wacogo.NewEngine(ctx)}
-	if err := r.load(ctx); err != nil {
+	return loadRuntime(ctx, wacogo.NewEngine(ctx), bytes.NewReader(component), true)
+}
+
+// LoadRuntime loads a trusted git-remote-refs component into a caller-owned
+// engine. An async host can share its engine with other Preview 3 components.
+// Close the runtime before closing the engine. The caller owns the reader.
+func LoadRuntime(ctx context.Context, engine *wacogo.Engine, wasm io.Reader) (*Runtime, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if engine == nil || wasm == nil {
+		return nil, errors.New("git-remote-refs: missing engine or component")
+	}
+	return loadRuntime(ctx, engine, wasm, false)
+}
+
+func loadRuntime(ctx context.Context, engine *wacogo.Engine, wasm io.Reader, ownsEngine bool) (*Runtime, error) {
+	r := &Runtime{engine: engine, ownsEngine: ownsEngine}
+	if err := r.load(ctx, wasm); err != nil {
 		return nil, errors.Join(err, r.Close(context.WithoutCancel(ctx)))
 	}
 	return r, nil
@@ -62,17 +81,17 @@ func (r *Runtime) NewClient(httpClient *http.Client, options ClientOptions) (*Cl
 	return c, nil
 }
 
-func (r *Runtime) load(ctx context.Context) (err error) {
+func (r *Runtime) load(ctx context.Context, wasm io.Reader) (err error) {
 	if r.factory, err = git.NewFactory(ctx, r.engine); err != nil {
 		return err
 	}
-	if r.compiled, err = r.engine.LoadComponent(ctx, bytes.NewReader(component)); err != nil {
+	if r.compiled, err = r.engine.LoadComponent(ctx, wasm); err != nil {
 		return err
 	}
 	return r.with(ctx, func(git.Git) error { return nil })
 }
 
-// Close releases the compiled component and engine. Finish all operations on
+// Close releases the compiled component and any privately owned engine. Finish all operations on
 // clients using this runtime before calling Close.
 func (r *Runtime) Close(ctx context.Context) error {
 	if r.closed.Swap(true) {
@@ -85,7 +104,9 @@ func (r *Runtime) Close(ctx context.Context) error {
 	if r.factory != nil {
 		errs = append(errs, r.factory.Close(ctx))
 	}
-	errs = append(errs, r.engine.Close(ctx))
+	if r.ownsEngine {
+		errs = append(errs, r.engine.Close(ctx))
+	}
 	return errors.Join(errs...)
 }
 

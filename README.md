@@ -56,10 +56,11 @@ for _, release := range releases {
 
 ## WebAssembly component
 
-Run the [component](https://github.com/kjanat/git-remote-refs/blob/master/docs/wasm.md) with Wasmtime to see which ref names Git checks for `v1.17.1`.
+From a checkout, run the [Go host](https://github.com/kjanat/git-remote-refs/blob/master/go/examples/resolve/main.go) with the [WebAssembly component](https://github.com/kjanat/git-remote-refs/blob/master/docs/wasm.md). It asks GitHub for the tag and follows it to its commit.
 
 ```sh
-wasmtime run --invoke 'candidates("v1.17.1")' git-remote-refs.component.wasm
+go run ./go/examples/resolve ./go/git-remote-refs.wasm kjanat/actionlint@v1.17.1
+# 220b76cfa568e00ed8b3c476898f849a722b88e2
 ```
 
 ## Further reading

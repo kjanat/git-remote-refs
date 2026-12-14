@@ -10,6 +10,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/kjanat/wacogo"
+	"github.com/kjanat/wacogo/wasi"
 )
 
 func TestSessionBatchesAdvertisedObjects(t *testing.T) {
@@ -28,7 +31,14 @@ func TestSessionBatchesAdvertisedObjects(t *testing.T) {
 		backend.ServeHTTP(w, r)
 	})
 	err := shared.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
-		list, err := s.ListRefs("refs/heads/main", "refs/tags/nested", "refs/tags/light")
+		if ad, err := s.Advertisement(); err != nil || ad != nil {
+			t.Fatalf("v2 advertisement = %v, %v", ad, err)
+		}
+		names, err := s.Candidates("nested")
+		if err != nil {
+			return err
+		}
+		list, err := s.ListRefs(append(names, "refs/heads/main", "refs/tags/light")...)
 		if err != nil {
 			return err
 		}
@@ -96,12 +106,16 @@ func TestLegacySessionReusesAdvertisement(t *testing.T) {
 		backend.ServeHTTP(w, r)
 	})
 	err := shared.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
+		ad, err := s.Advertisement()
+		if err != nil {
+			return err
+		}
 		for _, name := range []string{"refs/heads/main", "refs/tags/light"} {
 			ref, ok, err := s.GetRef(name)
 			if err != nil {
 				return err
 			}
-			if !ok || ref.OID != rev(t, "sha1", name) {
+			if !ok || ref.OID != rev(t, "sha1", name) || ad == nil || ad.Refs[name] != ref {
 				t.Fatalf("GetRef(%s) = %+v, %t", name, ref, ok)
 			}
 		}
@@ -195,5 +209,37 @@ func TestRuntimeClients(t *testing.T) {
 	}
 	if _, err := rt.NewClient(http.DefaultClient, ClientOptions{}); !errors.Is(err, errClosed) {
 		t.Fatalf("new client on closed runtime: %v", err)
+	}
+}
+
+func TestLoadRuntimeSharesPreview3Engine(t *testing.T) {
+	ctx := t.Context()
+	engine := wacogo.NewEngine(ctx, wacogo.WithAsync())
+	defer func() {
+		if err := engine.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	runtime, err := LoadRuntime(ctx, engine, bytes.NewReader(component))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := runtime.NewClient(http.DefaultClient, ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref, ok, err := client.GetRef(ctx, repo(v2, "sha1"), "refs/heads/main"); err != nil || !ok || ref.OID != rev(t, "sha1", "main") {
+		t.Fatalf("ref=%v found=%v err=%v", ref, ok, err)
+	}
+	if err := runtime.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Closing the Git runtime must leave the host free to link async guests.
+	world, err := wasi.NewPreview3World(ctx, engine, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := world.Close(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

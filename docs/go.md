@@ -81,6 +81,8 @@ return client.WithSession(ctx, repoURL, func(s *gitremoterefs.Session) error {
 
 Use a session sequentially inside the callback. Its context covers discovery and all subsequent requests. Returning releases the session. Concurrent callers can open separate sessions on the same client. Each v2 listing queries the server again. Legacy servers supply a single advertisement during discovery.
 
+For a batch of short names, call `s.Advertisement()` first. Legacy servers have already supplied the whole listing. On v2 it returns `nil` without sending a request. Combine the results of `s.Candidates(name)` and pass the prefixes to one `s.ListRefs` call. Check exact names in the result because a prefix can also match longer names.
+
 Both `Client` and `Session` provide `ListRefs`, `GetRef`, `Resolve`, `ResolveObject`, `GetObject`, `GetObjects`, `Peel` and `PeelMany`. Use `client.ParseAdvertisement` for a saved v0 advertisement.
 
 - `GetObjects` fetches exact objects, including annotated tags themselves. `PeelMany` follows tags and batches missing targets together. Each chain includes its final target and can contain up to 16 objects.

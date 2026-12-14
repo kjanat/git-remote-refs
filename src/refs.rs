@@ -166,12 +166,18 @@ pub(crate) fn parse_v0(reader: &mut Reader) -> Result<RefList, Error> {
         }
         match name.strip_suffix("^{}") {
             Some(base) => {
-                list.refs
+                let tag = list
+                    .refs
                     .get_mut(base)
-                    .ok_or(Error::Protocol("peeled entry without its ref"))?
-                    .peeled = Some(id);
+                    .ok_or(Error::Protocol("peeled entry without its ref"))?;
+                if tag.peeled.replace(id).is_some() {
+                    return Err(Error::Protocol("duplicate peeled entry"));
+                }
             }
             None => {
+                if list.refs.contains_key(&name) {
+                    return Err(Error::Protocol("duplicate ref name"));
+                }
                 list.refs.insert(
                     name,
                     Ref {
@@ -185,6 +191,9 @@ pub(crate) fn parse_v0(reader: &mut Reader) -> Result<RefList, Error> {
     }
     if !reader.is_empty() {
         return Err(Error::Protocol("unexpected data after flush"));
+    }
+    if first {
+        return Err(Error::Protocol("empty ref advertisement"));
     }
     for (name, target) in symrefs {
         match list.refs.get_mut(&name) {
@@ -238,13 +247,18 @@ pub fn parse_ls_refs(
             return Err(Error::Protocol("short ref record"));
         };
         let name = utf8(name)?;
+        if list.refs.contains_key(&name) || list.unborn.contains_key(&name) {
+            return Err(Error::Protocol("duplicate ref name"));
+        }
         let mut peeled = None;
         let mut symref_target = None;
         for attribute in fields {
             if let Some(target) = attribute.strip_prefix(b"symref-target:") {
                 symref_target = Some(utf8(target)?);
             } else if let Some(hex) = attribute.strip_prefix(b"peeled:") {
-                peeled = Some(oid(format, hex)?);
+                if peeled.replace(oid(format, hex)?).is_some() {
+                    return Err(Error::Protocol("duplicate peeled entry"));
+                }
             }
         }
         if first == b"unborn" {
@@ -334,6 +348,48 @@ mod tests {
         let list = v0(&[record.as_bytes()]).unwrap();
         assert_eq!(list.format, ObjectFormat::Sha256);
         assert_eq!(list.get("refs/heads/main").unwrap().oid.to_hex(), oid);
+    }
+
+    #[test]
+    fn reject_ambiguous_advertisements_before_collecting_refs() {
+        let tag = format!("{A} refs/tags/v1");
+        let peeled = format!("{B} refs/tags/v1^{{}}");
+        assert_eq!(v0(&[]), Err(Error::Protocol("empty ref advertisement")));
+        assert_eq!(
+            v0(&[tag.as_bytes(), tag.as_bytes()]),
+            Err(Error::Protocol("duplicate ref name"))
+        );
+        assert!(v0(&[tag.as_bytes(), peeled.as_bytes(), peeled.as_bytes()]).is_err());
+
+        let crate::Discovery::V2(caps) =
+            crate::discovery::parse_body(b"000eversion 2\n0000").unwrap()
+        else {
+            panic!()
+        };
+        let parse = |lines: &[&str]| {
+            let mut body: Vec<_> = lines.iter().flat_map(|line| pkt(line.as_bytes())).collect();
+            body.extend_from_slice(b"0000");
+            parse_ls_refs(
+                &caps,
+                &Response {
+                    status: 200,
+                    content_type: Some(http::RESULT),
+                    body: &body,
+                },
+                &[],
+            )
+        };
+        assert!(parse(&[]).unwrap().refs.is_empty());
+        assert_eq!(
+            parse(&[&tag, &format!("{B} refs/tags/v1")]),
+            Err(Error::Protocol("duplicate ref name"))
+        );
+        let unborn = "unborn HEAD symref-target:refs/heads/main";
+        let head = format!("{A} HEAD");
+        assert!(parse(&[unborn, &head]).is_err());
+        assert!(parse(&[&head, unborn]).is_err());
+        assert!(parse(&[unborn, unborn]).is_err());
+        assert!(parse(&[&format!("{tag} peeled:{B} peeled:{A}")]).is_err());
     }
 
     #[test]

@@ -33,17 +33,17 @@ type gitWrapper struct {
 // handles minted by callee during those calls.
 func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstance) Git {
 	w_ := &gitWrapper{callerInst: caller}
-	w_.fnCandidates = host.WrapExportedFunc(callee.ExportedFunc("candidates"))
-	w_.fnParseAdvertisement = host.WrapExportedFunc(callee.ExportedFunc("parse-advertisement"))
-	w_.fnNewRemote = host.WrapExportedFunc(callee.ExportedFunc("[constructor]remote"))
-	w_.fnRemoteAcceptDiscovery = host.WrapExportedFunc(callee.ExportedFunc("[method]remote.accept-discovery"))
-	w_.fnRemoteAcceptFetch = host.WrapExportedFunc(callee.ExportedFunc("[method]remote.accept-fetch"))
-	w_.fnRemoteAcceptList = host.WrapExportedFunc(callee.ExportedFunc("[method]remote.accept-list"))
-	w_.fnRemoteDiscoveryRequest = host.WrapExportedFunc(callee.ExportedFunc("[method]remote.discovery-request"))
-	w_.fnRemoteFetchRequest = host.WrapExportedFunc(callee.ExportedFunc("[method]remote.fetch-request"))
-	w_.fnRemoteListRequest = host.WrapExportedFunc(callee.ExportedFunc("[method]remote.list-request"))
-	w_.fnRemoteRefs = host.WrapExportedFunc(callee.ExportedFunc("[method]remote.refs"))
-	w_.fnRemoteResolve = host.WrapExportedFunc(callee.ExportedFunc("[method]remote.resolve"))
+	w_.fnCandidates = host.LookupExport(callee, "candidates")
+	w_.fnParseAdvertisement = host.LookupExport(callee, "parse-advertisement")
+	w_.fnNewRemote = host.LookupExport(callee, "[constructor]remote")
+	w_.fnRemoteAcceptDiscovery = host.LookupExport(callee, "[method]remote.accept-discovery")
+	w_.fnRemoteAcceptFetch = host.LookupExport(callee, "[method]remote.accept-fetch")
+	w_.fnRemoteAcceptList = host.LookupExport(callee, "[method]remote.accept-list")
+	w_.fnRemoteDiscoveryRequest = host.LookupExport(callee, "[method]remote.discovery-request")
+	w_.fnRemoteFetchRequest = host.LookupExport(callee, "[method]remote.fetch-request")
+	w_.fnRemoteListRequest = host.LookupExport(callee, "[method]remote.list-request")
+	w_.fnRemoteRefs = host.LookupExport(callee, "[method]remote.refs")
+	w_.fnRemoteResolve = host.LookupExport(callee, "[method]remote.resolve")
 	return w_
 }
 
