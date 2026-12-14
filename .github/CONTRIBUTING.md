@@ -29,6 +29,9 @@ npm package, use `mise run jstypes` or `mise run jstest`. For Go, use
 
 ## Generated files and CI
 
+`mise run go:generate` uses the prebuilt `wacogo-witgen` binary. Keep its
+version in `mise.toml` aligned with `github.com/kjanat/wacogo` in `go/go.mod`.
+
 After changing Rust code, Cargo dependencies, or the WIT interface, run:
 
 ```sh
