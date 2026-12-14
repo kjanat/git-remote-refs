@@ -24,7 +24,7 @@ jobs:
         with: { ref: "${{ github.event.pull_request.head.sha }}", persist-credentials: false }
 
       - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
-        with: { cache: false }
+        with: { cache: true, cache_save: false }
 
       - run: mise run component:build
 
