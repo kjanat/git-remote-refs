@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -192,56 +190,48 @@ export { reference };
 		execFileSync('tsrs', ['--project', join(directory, 'tsconfig.json')], { cwd: directory, stdio: 'inherit' });
 	});
 	// Keep the unpinned test tools outside the packed consumer's dependencies.
+	const version = process.env.PLAYWRIGHT_DOCKER_VERSION;
 	const tools = join(directory, 'tools');
 	await mkdir(tools);
 	await writeFile(join(tools, 'package.json'), JSON.stringify({ private: true }));
-	execFileSync('npm', ['install', '--no-save', '--ignore-scripts', '--no-package-lock', '--no-audit', '--no-fund', 'playwright', 'wrangler'], {
+	execFileSync('npm', [
+		'install',
+		'--no-save',
+		'--ignore-scripts',
+		'--no-package-lock',
+		'--no-audit',
+		'--no-fund',
+		version ? `playwright@${version}` : 'playwright',
+		'wrangler',
+	], {
 		cwd: tools,
 		stdio: 'inherit',
 	});
-	const { chromium } = createRequire(join(tools, 'package.json'))('playwright');
-	execFileSync('npm', ['exec', '--no', '--', 'playwright', 'install', 'chromium'], { cwd: tools, stdio: 'inherit' });
-
-	await t.test('browser serves only index.js and wasm directory', async () => {
-		const requested: string[] = [];
-		const server = createServer(async (request, response) => {
-			const path = new URL(request.url ?? '/', 'http://localhost').pathname;
-			requested.push(path);
-			if (path === '/') {
-				response.setHeader('content-type', 'text/html');
-				response.end(
-					`<script type="importmap">{"imports":{"git-remote-refs":"/index.js"}}</script><script type="module">import {probe} from '/consumer.mjs'; try {document.body.textContent=JSON.stringify(await probe());} catch(error) {document.body.textContent=String(error);}</script>`,
-				);
-				return;
-			}
-			try {
-				assert.ok(path === '/consumer.mjs' || path === '/index.js' || path.startsWith('/wasm/'));
-				const file = path === '/consumer.mjs' ? join(directory, 'consumer.mjs') : join(installed, path);
-				assert.ok(resolve(file).startsWith(resolve(directory)));
-				response.setHeader('content-type', path.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
-				response.end(await readFile(file));
-			} catch {
-				response.writeHead(404).end();
-			}
-		});
-		server.listen(0, '127.0.0.1');
-		await once(server, 'listening');
-		const address = server.address();
-		assert.ok(address && typeof address !== 'string');
-		try {
-			const browser = await chromium.launch();
-			try {
-				const page = await browser.newPage();
-				await page.goto(`http://127.0.0.1:${address.port}/`);
-				await page.waitForFunction(() => document.body.textContent !== '');
-				verifyProbe(await page.locator('body').innerText());
-				assert.ok(requested.includes('/wasm/git_remote_refs_wasm_bg.wasm'));
-			} finally {
-				await browser.close();
-			}
-		} finally {
-			server.closeAllConnections();
-			await new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done()));
+	await t.test('browser serves only index.js and wasm directory', () => {
+		const script = join(root, 'tests/browser.ts');
+		if (version) {
+			verifyProbe(execFileSync('docker', [
+				'run',
+				'--rm',
+				'--init',
+				'--network=none',
+				'--shm-size=1g',
+				'-v',
+				`${directory}:/consumer:ro`,
+				'-w',
+				'/consumer',
+				'-v',
+				`${script}:/browser.mts:ro`,
+				`mcr.microsoft.com/playwright:v${version}-noble`,
+				'node',
+				'/browser.mts',
+			], { encoding: 'utf8' }));
+		} else {
+			execFileSync('npm', ['exec', '--no', '--', 'playwright', 'install', 'chromium'], {
+				cwd: tools,
+				stdio: 'inherit',
+			});
+			verifyProbe(execFileSync(process.execPath, [script], { cwd: directory, encoding: 'utf8' }));
 		}
 	});
 	for (const explicitInitialization of [false, true]) {
