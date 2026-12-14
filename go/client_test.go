@@ -867,7 +867,7 @@ func TestLoadFailures(t *testing.T) {
 	if err := closed.engine.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := closed.load(ctx); err == nil {
+	if err := closed.load(ctx, bytes.NewReader(original)); err == nil {
 		t.Error("load succeeded on a closed engine")
 	}
 	component = original

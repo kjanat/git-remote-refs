@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 tool github.com/kjanat/wacogo/cmd/wacogo-witgen
 
-require github.com/kjanat/wacogo v0.4.1
+require github.com/kjanat/wacogo v0.6.1
 
 require (
 	github.com/coreos/go-semver v0.3.1 // indirect

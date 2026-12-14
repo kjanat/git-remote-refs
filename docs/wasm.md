@@ -4,6 +4,18 @@ Download [git-remote-refs.component.wasm](https://github.com/kjanat/git-remote-r
 
 The component exports `kjanat:git-remote-refs/git` and has no imports. The [WIT file](../bindings/component/wit/world.wit) defines the exported world `git-remote-refs` and the matching `host` world for generating host bindings.
 
+## Resolve a GitHub release
+
+Run the [example host](../go/examples/resolve/main.go) from the repository root. You can substitute a downloaded release component for the checked-in file.
+
+```sh
+go run ./go/examples/resolve ./go/git-remote-refs.wasm kjanat/actionlint@v1.17.1
+```
+
+The host loads the file into a wacogo engine with `WithAsync()`. It opens one Git session, resolves `v1.17.1` to the annotated tag and fetches its chain. It checks that the target is a commit before printing `220b76cfa568e00ed8b3c476898f849a722b88e2`. The host supplies HTTP. The component still has a synchronous Git interface.
+
+Use `LoadRuntime(ctx, engine, reader)` when the host already owns an engine, including a host running WASI Preview 3 guests. Close the Git runtime before the engine. Other guests keep their own imports and lifetimes. For the embedded component with a private engine, use `NewRuntime(ctx)`.
+
 ## Connect the host
 
 The component constructs Git requests. Your host sends each request using the supplied method, URL, headers and body. Return the HTTP status, optional content type and response bytes to the component. Keep the Git protocol headers intact.
