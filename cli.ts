@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import manifest from './package.json' with { type: 'json' };
-import { getRef, listRefs, peel, type Ref, resolve } from './native.js';
+import manifest from 'git-remote-refs/package.json' with { type: 'json' };
+import { getRef, listRefs, peel, type Ref, resolve } from './native.ts';
 
 const { arg, cli, CLIError, command, flag } = await import('@kjanat/dreamcli').catch(error => {
 	if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;

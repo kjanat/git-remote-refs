@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Build the npm package with tsdown and TSRS. For direct browser hosting, serve the contents of `dist/` together.
 - Add a DreamCLI-powered npm executable to list refs, resolve names and follow tag chains. Library imports still work with optional dependencies omitted.
 
 ## [0.3.1] - 2026-12-15

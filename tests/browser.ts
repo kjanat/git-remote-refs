@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 
 const directory = process.cwd();
-const installed = join(directory, 'node_modules/git-remote-refs');
+const installed = join(directory, 'node_modules/git-remote-refs/dist');
 const { chromium } = createRequire(join(directory, 'tools/package.json'))('playwright');
 
 const requested: string[] = [];
@@ -21,7 +21,7 @@ const server = createServer(async (request, response) => {
 		return;
 	}
 	try {
-		assert.ok(path === '/consumer.mjs' || path === '/index.js' || path.startsWith('/wasm/'));
+		assert.ok(path === '/consumer.mjs' || path.endsWith('.js') || path.startsWith('/wasm/'));
 		const file = path === '/consumer.mjs' ? join(directory, 'consumer.mjs') : join(installed, path);
 		assert.ok(resolve(file).startsWith(resolve(directory)));
 		response.setHeader('content-type', path.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');

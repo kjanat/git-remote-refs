@@ -76,7 +76,7 @@ The `git-remote-refs/wasm` subpath exports the raw WebAssembly file for direct i
 }
 ```
 
-Browsers, including Chromium, use the default URL loader. Serve the package's `wasm/` directory next to `index.js`, and route requests through an origin that allows cross-origin reads.
+Browsers, including Chromium, use the default URL loader. Serve the contents of `dist/` together and import `index.js` from that directory.
 
 ### Initialization and retries
 

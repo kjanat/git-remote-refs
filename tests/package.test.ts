@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import * as browserAPI from '../index.js';
+import * as browserAPI from '../index.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const consumer = `
@@ -337,7 +337,10 @@ export { reference };
 				files: ['consumer.ts'],
 			}),
 		);
-		execFileSync('tsrs', ['--project', join(directory, 'tsconfig.json')], { cwd: directory, stdio: 'inherit' });
+		execFileSync(join(root, 'node_modules/.bin/tsrs'), ['--project', join(directory, 'tsconfig.json')], {
+			cwd: directory,
+			stdio: 'inherit',
+		});
 	});
 	// Keep the unpinned test tools outside the packed consumer's dependencies.
 	const version = process.env.PLAYWRIGHT_DOCKER_VERSION;
@@ -357,7 +360,7 @@ export { reference };
 		cwd: tools,
 		stdio: 'inherit',
 	});
-	await t.test('browser serves only index.js and wasm directory', () => {
+	await t.test('browser loads the packed dist directory', () => {
 		const script = join(root, 'tests/browser.ts');
 		if (version) {
 			verifyProbe(execFileSync('docker', [

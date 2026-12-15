@@ -24,30 +24,21 @@
 	"sideEffects": false,
 	"exports": {
 		".": {
-			"types": "./index.d.ts",
-			"bun": "./index.js",
-			"workerd": "./workerd.js",
-			"node": "./native.js",
-			"deno": "./native.js",
-			"default": "./index.js"
+			"types": "./dist/index.d.ts",
+			"bun": "./dist/index.js",
+			"workerd": "./dist/workerd.js",
+			"node": "./dist/native.js",
+			"deno": "./dist/native.js",
+			"default": "./dist/index.js"
 		},
 		"./package.json": "./package.json",
-		"./wasm": "./wasm/git_remote_refs_wasm_bg.wasm"
+		"./wasm": "./dist/wasm/git_remote_refs_wasm_bg.wasm"
 	},
 	"bin": {
-		"git-remote-refs": "cli.js"
+		"git-remote-refs": "dist/cli.js"
 	},
 	"files": [
-		"cli.js",
-		"index.js",
-		"index.d.ts",
-		"client.d.ts",
-		"workerd.js",
-		"workerd.d.ts",
-		"native.js",
-		"native.d.ts",
-		"source-phase-wasm.js",
-		"wasm/"
+		"dist/"
 	],
 	"scripts": {
 		"build": "mise run build",
@@ -58,7 +49,8 @@
 	},
 	"devDependencies": {
 		"@types/node": "26.6.12",
-		"tsdown": "0.23.10"
+		"tsdown": "0.23.10",
+		"tsrs": "7.1.0-rc.3"
 	},
 	"devEngines": {
 		"packageManager": {

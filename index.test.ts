@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { deflateSync } from 'node:zlib';
-import type { RemoteOptions } from './index.js';
-import { getObject, getRef, listRefs, parseAdvertisement, peel, resolve, resolveObject } from './index.js';
+import type { RemoteOptions } from './index.ts';
+import { getObject, getRef, listRefs, parseAdvertisement, peel, resolve, resolveObject } from './index.ts';
 
 type Fetch = NonNullable<RemoteOptions['fetch']>;
 
@@ -480,7 +480,7 @@ test('CLI resolves and filters refs and follows nested tags', async t => {
 	const address = server.address();
 	assert.ok(address && typeof address !== 'string');
 	const url = 'http://127.0.0.1:' + address.port + '/sha1.git';
-	const cli = fileURLToPath(new URL('./cli.js', import.meta.url));
+	const cli = fileURLToPath(new URL('./dist/cli.js', import.meta.url));
 	async function run(command: string, ...args: string[]) {
 		const { stdout } = await promisify(execFile)(process.execPath, [cli, command, url, ...args]);
 		return stdout.trim();
@@ -504,7 +504,7 @@ test('CLI resolves and filters refs and follows nested tags', async t => {
 });
 
 test('CLI advertises only the completion flag and keeps the legacy command working', () => {
-	const cli = fileURLToPath(new URL('./cli.js', import.meta.url));
+	const cli = fileURLToPath(new URL('./dist/cli.js', import.meta.url));
 	const run = (...args: string[]) =>
 		execFileSync(process.execPath, [cli, ...args], {
 			encoding: 'utf8',

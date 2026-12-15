@@ -1,6 +1,6 @@
-import type { InitArgument } from './client.js';
-import { createClient } from './client.js';
-import { loadWasm } from './runtime-wasm-loader.js';
+import type { InitArgument } from './client.ts';
+import { createClient } from './client.ts';
+import { loadWasm } from './runtime-wasm-loader.ts';
 import initWasm from './wasm/git_remote_refs_wasm.js';
 export type {
 	Fetched,
@@ -19,14 +19,14 @@ export type {
 	ResolvedObject,
 	Signature,
 	TreeEntry,
-} from './client.js';
-export { parseAdvertisement } from './client.js';
+} from './client.ts';
+export { parseAdvertisement } from './client.ts';
 
 async function loadNativeWasm(input: InitArgument) {
 	if (input !== undefined) return initWasm(input);
 	let module: WebAssembly.Module;
 	try {
-		module = (await import('./source-phase-wasm.js')).default;
+		module = (await import('./source-phase-wasm.ts')).default;
 	} catch (error) {
 		if (error instanceof SyntaxError) return loadWasm(undefined);
 		throw error;

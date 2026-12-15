@@ -1,4 +1,5 @@
 import type {
+	default as initWasm,
 	Fetched,
 	GitObject,
 	GitRequest,
@@ -45,7 +46,7 @@ export interface Peeled {
 	target: GitObject;
 }
 
-export type InitArgument = Parameters<typeof import('./wasm/git_remote_refs_wasm.js').default>[0];
+export type InitArgument = Parameters<typeof initWasm>[0];
 
 type Reply = [status: number, contentType: string | null, body: Uint8Array];
 type Exchange = (request: GitRequest) => Promise<Reply>;
