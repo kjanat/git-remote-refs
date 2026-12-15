@@ -144,8 +144,6 @@ test('packed public entry works in Node, Bun, Deno, browser and workerd', async 
 	execFileSync('npm', ['pack', '--ignore-scripts', '--pack-destination', directory], { cwd: root, stdio: 'pipe' });
 	const archive = (await readdir(directory)).find(name => name.endsWith('.tgz'));
 	assert.ok(archive);
-	const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-	const dreamcli = manifest.optionalDependencies['@kjanat/dreamcli'];
 	await writeFile(join(directory, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
 	execFileSync('npm', [
 		'install',
@@ -154,13 +152,12 @@ test('packed public entry works in Node, Bun, Deno, browser and workerd', async 
 		'--no-audit',
 		'--no-fund',
 		join(directory, archive),
-		// npm 12 only permits the preview URL as a direct dependency with allow-remote=root.
-		...(dreamcli.startsWith('https:') ? ['--allow-remote=root', '@kjanat/dreamcli@' + dreamcli] : []),
 	], {
 		cwd: directory,
 		stdio: 'pipe',
 	});
 	await t.test('packed CLI reports its own version from the consumer directory', async () => {
+		const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 		const bin = join(directory, 'node_modules/.bin/git-remote-refs');
 		assert.equal(execFileSync(bin, ['--version'], { cwd: directory, encoding: 'utf8' }).trim(), manifest.version);
 	});

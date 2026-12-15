@@ -59,6 +59,6 @@
 		}
 	},
 	"optionalDependencies": {
-		"@kjanat/dreamcli": "https://pkg.pr.new/@kjanat/dreamcli@ea3cd15"
+		"@kjanat/dreamcli": "^5.9.0"
 	}
 }

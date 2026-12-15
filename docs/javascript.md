@@ -32,13 +32,7 @@ npx git-remote-refs peel kjanat/actionlint v1.17.1 --json
 
 Both `get` and `list` avoid packfiles. Add `--peeled` (`-p`) to prefer the advertised target, falling back to the original ID. With `--json`, `id` is the selected value, `oid` is the original ID and `peeled` is present when advertised.
 
-While the CLI uses the DreamCLI preview, npm 12 skips its URL dependency by default. After installing the preview build locally, add DreamCLI to the same project and run the CLI with `npx git-remote-refs`.
-
-```sh
-npm install --allow-remote=root @kjanat/dreamcli@https://pkg.pr.new/@kjanat/dreamcli@ea3cd15
-```
-
-With the CLI on your PATH, run `git-remote-refs get --help` or `git-remote-refs --completions zsh` (also supports `bash`, `fish` and `powershell`). Omit the shell name for automatic detection. DreamCLI is optional. Installing with `--omit=optional` keeps the library usable and disables the CLI.
+For regular use, run `npm install --global git-remote-refs`, then `git-remote-refs get --help` or `git-remote-refs --completions zsh` (also supports `bash`, `fish` and `powershell`). Omit the shell name for automatic detection. DreamCLI is optional. Installing with `--omit=optional` keeps the library usable and disables the CLI.
 
 ## Choose an operation
 

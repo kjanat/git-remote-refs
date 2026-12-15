@@ -6,11 +6,7 @@ const { arg, cli, CLIError, command, flag } = await import('@kjanat/dreamcli').c
 	if (error.code !== 'ERR_MODULE_NOT_FOUND' || !error.message.includes("Cannot find package '@kjanat/dreamcli'")) {
 		throw error;
 	}
-	console.error(
-		`The CLI requires DreamCLI. Run npm install --allow-remote=root @kjanat/dreamcli@${
-			manifest.optionalDependencies['@kjanat/dreamcli']
-		}`,
-	);
+	console.error('The CLI requires DreamCLI. Reinstall with npm install --include=optional git-remote-refs.');
 	process.exit(1);
 });
 
