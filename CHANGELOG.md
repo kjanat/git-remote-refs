@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-15
+
 - Mark the npm package as side-effect-free so bundlers can drop unused imports.
 
 ## [0.3.0] - 2026-12-15
@@ -44,7 +46,8 @@
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/kjanat/git-remote-refs/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/kjanat/git-remote-refs/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kjanat/git-remote-refs/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/kjanat/git-remote-refs/compare/v0.1.0...v0.1.1
