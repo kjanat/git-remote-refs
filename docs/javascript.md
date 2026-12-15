@@ -32,7 +32,7 @@ npx git-remote-refs peel kjanat/actionlint v1.17.1 --json
 
 Both `get` and `list` avoid packfiles. Add `--peeled` (`-p`) to prefer the advertised target, falling back to the original ID. With `--json`, `id` is the selected value, `oid` is the original ID and `peeled` is present when advertised.
 
-For regular use, run `npm install --global git-remote-refs`, then `git-remote-refs get --help` or `git-remote-refs completions bash` (also supports `zsh`, `fish` and `powershell`). DreamCLI is optional. Installing with `--omit=optional` keeps the library usable and disables the CLI.
+For regular use, run `npm install --global git-remote-refs`, then `git-remote-refs get --help` or `git-remote-refs --completions zsh` (also supports `bash`, `fish` and `powershell`). Omit the shell name for automatic detection. DreamCLI is optional. Installing with `--omit=optional` keeps the library usable and disables the CLI.
 
 ## Choose an operation
 

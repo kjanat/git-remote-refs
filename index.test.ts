@@ -502,3 +502,20 @@ test('CLI resolves and filters refs and follows nested tags', async t => {
 	await assert.rejects(run('get', 'missing'), { code: 2, stdout: '', stderr: /No matching ref/ });
 	await assert.rejects(run('get', '-b', '-t', 'v2'), { code: 2, stdout: '', stderr: /Choose either/ });
 });
+
+test('CLI advertises only the completion flag and keeps the legacy command working', () => {
+	const cli = fileURLToPath(new URL('./cli.js', import.meta.url));
+	const run = (...args: string[]) =>
+		execFileSync(process.execPath, [cli, ...args], {
+			encoding: 'utf8',
+			env: { ...process.env, SHELL: '/bin/zsh', NO_COLOR: '1' },
+		});
+	const help = run('--help');
+	assert.match(help, /--completions/);
+	assert.doesNotMatch(help, /^\s*completions\s/m);
+	const zsh = run('--completions', 'zsh');
+	assert.match(zsh, /^#compdef git-remote-refs/m);
+	assert.doesNotMatch(zsh, /git-remote-refs completions zsh/);
+	assert.equal(run('completions', 'zsh'), zsh);
+	assert.equal(run('--completions'), zsh);
+});
