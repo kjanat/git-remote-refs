@@ -144,6 +144,7 @@ interface git {
         constructor(url: string) -> result<remote, error>;
         discovery-request: func() -> request;
         accept-discovery: func(response: response) -> result<_, error>;
+        advertisement: func() -> result<option<ref-list>, error>;
         list-request: func(prefixes: list<string>) -> result<option<request>, error>;
         accept-list: func(response: response) -> result<_, error>;
         refs: func() -> result<ref-list, error>;

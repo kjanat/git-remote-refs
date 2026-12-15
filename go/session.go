@@ -90,9 +90,25 @@ func (s *Session) discover() error {
 }
 
 // Advertisement returns the refs supplied during legacy discovery, or nil
-// on protocol v2. It never sends another HTTP request.
+// on protocol v2. It never changes the active listing or sends a request.
 func (s *Session) Advertisement() (*RefList, error) {
-	return s.listRefs(nil, true)
+	if err := s.ctx.Err(); err != nil {
+		return nil, err
+	}
+	result, err := s.remote.Advertisement(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	switch r := result.(type) {
+	case git.ResultOptionRefListErrorOk:
+		if !r.Value.IsSome {
+			return nil, nil
+		}
+		return refList(r.Value.Value), nil
+	case git.ResultOptionRefListErrorErr:
+		return nil, failure(r.Value)
+	}
+	return nil, unexpected(result)
 }
 
 // Candidates lists the exact ref names Resolve checks for a short name.
@@ -106,10 +122,6 @@ func (s *Session) Candidates(name string) ([]string, error) {
 
 // ListRefs requests all the supplied prefixes in one listing.
 func (s *Session) ListRefs(prefixes ...string) (*RefList, error) {
-	return s.listRefs(prefixes, false)
-}
-
-func (s *Session) listRefs(prefixes []string, discoveryOnly bool) (*RefList, error) {
 	if err := s.ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -122,18 +134,11 @@ func (s *Session) listRefs(prefixes []string, discoveryOnly bool) (*RefList, err
 	case git.ResultOptionRequestErrorOk:
 		request = r.Value
 	case git.ResultOptionRequestErrorErr:
-		// A v2 server can omit ls-refs and still support object fetches.
-		if feature, ok := r.Value.(git.ErrorUnsupportedFeature); discoveryOnly && ok && feature.Value == "ls-refs" {
-			return nil, nil
-		}
 		return nil, failure(r.Value)
 	default:
 		return nil, unexpected(result)
 	}
 	if request.IsSome {
-		if discoveryOnly {
-			return nil, nil
-		}
 		response, err := s.exchange(request.Value)
 		if err != nil {
 			return nil, err

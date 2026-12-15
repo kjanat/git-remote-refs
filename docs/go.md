@@ -85,9 +85,13 @@ For a batch of short names, call `s.Advertisement()` first. Legacy servers have 
 
 Both `Client` and `Session` provide `ListRefs`, `GetRef`, `Resolve`, `ResolveObject`, `GetObject`, `GetObjects`, `Peel` and `PeelMany`. Use `client.ParseAdvertisement` for a saved v0 advertisement.
 
-- `GetObjects` fetches exact objects, including annotated tags themselves. `PeelMany` follows tags and batches missing targets together. Each chain includes its final target and can contain up to 16 objects.
+- `GetObjects` fetches exact objects, including annotated tags themselves. `PeelMany` follows tags and batches missing targets together. When chains converge at different depths, they reuse verified objects from earlier rounds of the same call. Each chain includes its final target and can contain up to 16 objects.
 - Supply at least one OID. Results follow input order, including duplicates. Duplicate IDs share an object. Treat the results as read-only.
-- A batch normally uses one fetch for all distinct OIDs. Git can omit an explicitly requested tree when its commit is in the same filtered pack. The client splits incomplete batches into smaller requests within the session. A rejected request or unresolved singleton fails the entire operation without partial results.
+- A batch normally uses one fetch for all distinct OIDs. Git can omit an explicitly requested tree when its commit is in the same filtered pack. The client splits a verified but incomplete batch in half and retries both halves. A rejected request, malformed pack or missing singleton fails the call immediately. Errors never return partial results.
+
+Each call can retain up to 100,000 distinct objects and 256 MiB of decoded payload across all rounds and splits. This counts blob contents, text and referenced object IDs once per object, including extras the server sends. The limit covers data kept between fetches. Temporary decoding buffers and Go bookkeeping use additional memory.
+
+All rounds share a budget of eight splits, or at most 16 extra fetches. Exceeding any limit returns `CodeLimitExceeded`. For large inputs, especially mixed commit and tree requests, send smaller batches in the same session to reuse discovery. Each batch gets a fresh budget and releases its lookup table when it returns.
 
 See [Git protocol behavior](protocol.md) for prefix matching, object formats and server requirements.
 
@@ -100,7 +104,7 @@ runtime, err := gitremoterefs.NewRuntime(ctx)
 if err != nil {
     return err
 }
-defer runtime.Close(context.WithoutCancel(ctx))
+defer runtime.Close(context.WithoutCancel(ctx)) // Runs after the clients close.
 
 client, err := runtime.NewClient(http.DefaultClient, gitremoterefs.ClientOptions{
     MaxResponseBytes: 16 << 20,
@@ -111,4 +115,8 @@ if err != nil {
 defer client.Close(context.WithoutCancel(ctx))
 ```
 
-Each client keeps its own HTTP configuration. The response limit applies to each successful HTTP response and defaults to 264 MiB. Closing a borrowed client leaves other clients usable. Finish all operations before closing the runtime. The caller owns the HTTP clients. The standalone `New` and `NewWithOptions` constructors still create a private runtime that `Client.Close` releases.
+Each client keeps its own HTTP configuration. The response limit applies to each successful HTTP response and defaults to 264 MiB. Closing a borrowed client leaves other clients usable. The caller owns the HTTP clients. The standalone `New` and `NewWithOptions` constructors create a private runtime that `Client.Close` releases.
+
+When you supply a trusted component and your own wacogo engine, `LoadRuntime` checks the required exports and their types up front. It accepts additional exports and leaves your engine usable if the component fails validation.
+
+The example runs synchronously. In a concurrent service, stop accepting work, wait for every operation and `WithSession` callback to return, then close the clients and finally the runtime. If you supplied an engine to `LoadRuntime`, close it last. Give one owner responsibility for shutdown. `Runtime.Close` starts teardown immediately, and a second call can return while the first is still running.

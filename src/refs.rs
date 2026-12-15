@@ -119,7 +119,7 @@ fn oid(format: ObjectFormat, hex: &[u8]) -> Result<ObjectId, Error> {
 
 pub(crate) fn parse_v0(reader: &mut Reader) -> Result<RefList, Error> {
     let mut list = RefList::new(ObjectFormat::Sha1, &[]);
-    let mut symrefs = Vec::new();
+    let mut symrefs = BTreeMap::new();
     let mut first = true;
     while let Some(line) = reader.line()? {
         let (record, capabilities) = match line.iter().position(|&byte| byte == 0) {
@@ -136,7 +136,12 @@ pub(crate) fn parse_v0(reader: &mut Reader) -> Result<RefList, Error> {
                         .iter()
                         .position(|&byte| byte == b':')
                         .ok_or(Error::Protocol("invalid symref capability"))?;
-                    symrefs.push((utf8(&pair[..colon])?, utf8(&pair[colon + 1..])?));
+                    let name = utf8(&pair[..colon])?;
+                    let target = utf8(&pair[colon + 1..])?;
+                    if symrefs.get(&name).is_some_and(|old| old != &target) {
+                        return Err(Error::Protocol("conflicting symref targets"));
+                    }
+                    symrefs.insert(name, target);
                 }
                 if let Some(name) = capability.strip_prefix(b"object-format=") {
                     list.format =
@@ -254,11 +259,15 @@ pub fn parse_ls_refs(
         let mut symref_target = None;
         for attribute in fields {
             if let Some(target) = attribute.strip_prefix(b"symref-target:") {
-                symref_target = Some(utf8(target)?);
-            } else if let Some(hex) = attribute.strip_prefix(b"peeled:") {
-                if peeled.replace(oid(format, hex)?).is_some() {
-                    return Err(Error::Protocol("duplicate peeled entry"));
+                let target = utf8(target)?;
+                if symref_target.as_ref().is_some_and(|old| old != &target) {
+                    return Err(Error::Protocol("conflicting symref targets"));
                 }
+                symref_target = Some(target);
+            } else if let Some(hex) = attribute.strip_prefix(b"peeled:")
+                && peeled.replace(oid(format, hex)?).is_some()
+            {
+                return Err(Error::Protocol("duplicate peeled entry"));
             }
         }
         if first == b"unborn" {
@@ -386,6 +395,18 @@ mod tests {
         );
         let unborn = "unborn HEAD symref-target:refs/heads/main";
         let head = format!("{A} HEAD");
+        let legacy = format!("{head}\0symref=HEAD:refs/heads/main symref=HEAD:");
+        let conflict = Err(Error::Protocol("conflicting symref targets"));
+        assert_eq!(
+            v0(&[format!("{legacy}refs/heads/other").as_bytes()]),
+            conflict
+        );
+        assert!(v0(&[format!("{legacy}refs/heads/main").as_bytes()]).is_ok());
+        for oid in [A, "unborn"] {
+            let record = format!("{oid} HEAD symref-target:refs/heads/main symref-target:");
+            assert_eq!(parse(&[&format!("{record}refs/heads/other")]), conflict);
+            assert!(parse(&[&format!("{record}refs/heads/main")]).is_ok());
+        }
         assert!(parse(&[unborn, &head]).is_err());
         assert!(parse(&[&head, unborn]).is_err());
         assert!(parse(&[unborn, unborn]).is_err());

@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- Load a Git component into an existing wacogo engine with `LoadRuntime`, including engines shared with WASI Preview 3 guests.
+- Load a Git component into an existing wacogo engine with `LoadRuntime`, including engines shared with WASI Preview 3 guests. Missing or incompatible exports now fail at load time.
 - Upgrade wacogo to v0.7.0 and use its prebuilt WIT generator through mise.
-- Reject duplicate refs and bare flush packets in discovery. Empty repositories and empty filtered listings still work.
-- Share Git discovery across calls in Go with `Client.WithSession`.
-- Batch exact object reads and tag peeling in Go with `GetObjects` and `PeelMany`.
+- Reject conflicting symbolic ref targets, duplicate refs and bare flush packets in discovery. Empty repositories and empty filtered listings still work.
+- Share Git discovery across calls in Go with `Client.WithSession`. Read the original advertisement without disturbing filtered listings. External components must provide the new `remote.advertisement` method.
+- Batch exact object reads and tag peeling in Go with `GetObjects` and `PeelMany`. Overlapping tag chains reuse verified objects. Each call retains up to 256 MiB of decoded payload and allows up to eight splits to recover from incomplete packs.
 - Reuse one compiled WebAssembly component across independent Go HTTP clients with `NewRuntime` and `Runtime.NewClient`.
 
 ## 0.2.0

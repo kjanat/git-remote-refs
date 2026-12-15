@@ -31,6 +31,7 @@ type Remote interface {
 	AcceptDiscovery(ctx context.Context, response Response) (Result_Error, error)
 	AcceptFetch(ctx context.Context, response Response, oids []string) (ResultFetchedError, error)
 	AcceptList(ctx context.Context, response Response) (Result_Error, error)
+	Advertisement(ctx context.Context) (ResultOptionRefListError, error)
 	DiscoveryRequest(ctx context.Context) (Request, error)
 	FetchRequest(ctx context.Context, oids []string) (ResultRequestError, error)
 	ListRequest(ctx context.Context, prefixes []string) (ResultOptionRequestError, error)
@@ -218,6 +219,20 @@ func NoneListU8() OptionListU8 {
 	return OptionListU8{}
 }
 
+// OptionRefList corresponds to a WIT option<...> type.
+type OptionRefList struct {
+	IsSome bool
+	Value  RefList
+}
+
+func SomeRefList(v RefList) OptionRefList {
+	return OptionRefList{IsSome: true, Value: v}
+}
+
+func NoneRefList() OptionRefList {
+	return OptionRefList{}
+}
+
 // OptionRequest corresponds to a WIT option<...> type.
 type OptionRequest struct {
 	IsSome bool
@@ -279,6 +294,16 @@ type (
 
 func (ResultListStringErrorOk) isResultListStringError()  {}
 func (ResultListStringErrorErr) isResultListStringError() {}
+
+// ResultOptionRefListError corresponds to a WIT result<...> type.
+type (
+	ResultOptionRefListError    interface{ isResultOptionRefListError() }
+	ResultOptionRefListErrorOk  struct{ Value OptionRefList }
+	ResultOptionRefListErrorErr struct{ Value Error }
+)
+
+func (ResultOptionRefListErrorOk) isResultOptionRefListError()  {}
+func (ResultOptionRefListErrorErr) isResultOptionRefListError() {}
 
 // ResultOptionRequestError corresponds to a WIT result<...> type.
 type (

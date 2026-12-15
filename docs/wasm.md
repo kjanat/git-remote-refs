@@ -6,7 +6,7 @@ The component exports `kjanat:git-remote-refs/git` and has no imports. The [WIT 
 
 ## Resolve a GitHub release
 
-Run the [example host](../go/examples/resolve/main.go) from the repository root. You can substitute a downloaded release component for the checked-in file.
+Run the [example host](../go/examples/resolve/main.go) from the repository root. If you use a downloaded component, match it to the Go module version. `LoadRuntime` checks the exported interface before returning a runtime. Older components without `remote.advertisement` will fail this check.
 
 ```sh
 go run ./go/examples/resolve ./go/git-remote-refs.wasm kjanat/actionlint@v1.17.1
@@ -26,6 +26,8 @@ The component constructs Git requests. Your host sends each request using the su
 | List     | Call `list-request(prefixes)`. If it returns a request, send it and call `accept-list`. Otherwise the discovery response already supplied the refs. |
 | Resolve  | Read `refs()` for exact names. For a short name, use `candidates(name)` as the listing prefixes and then call `resolve(name)`.                      |
 | Fetch    | Send `fetch-request(oids)` and pass the response and the same IDs to `accept-fetch`.                                                                |
+
+After discovery, `advertisement()` returns the complete v0 ref list or `none` on v2. Reading it leaves both the current filtered list and any pending listing request intact.
 
 Reuse the remote for subsequent calls to the same repository and release it when finished. If you already know the object IDs, go straight from discovery to fetch. See [server requirements](protocol.md#server-requirements).
 
