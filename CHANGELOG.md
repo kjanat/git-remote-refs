@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 - Load a Git component into an existing wacogo engine with `LoadRuntime`, including engines shared with WASI Preview 3 guests. Missing or incompatible exports now fail at load time.
 - Upgrade wacogo to v0.7.0 and use its prebuilt WIT generator through mise.
 - Reject conflicting symbolic ref targets, duplicate refs and bare flush packets in discovery. Empty repositories and empty filtered listings still work.
@@ -40,7 +42,8 @@
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/kjanat/git-remote-refs/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kjanat/git-remote-refs/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/kjanat/git-remote-refs/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/kjanat/git-remote-refs/compare/v0.0.0...v0.1.0
