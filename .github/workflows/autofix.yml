@@ -20,10 +20,10 @@ jobs:
     timeout-minutes: 15
     env: { MISE_ENABLE_TOOLS: "wasm-tools,rust" }
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
         with: { ref: "${{ github.event.pull_request.head.sha }}", persist-credentials: false }
 
-      - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
+      - uses: kjanat/mise-action@v6
         with: { cache: true, cache_save: false }
 
       - run: mise run component:build
@@ -31,5 +31,7 @@ jobs:
       - name: Check that only the embedded component changed
         run: test -z "$(git status --porcelain --untracked-files=all -- . ':(exclude)go/git-remote-refs.wasm')"
 
-      - uses: autofix-ci/action@c5b2d67aa2274e7b5a18224e8171550871fc7e4a # v1.3.4
-        with: { commit-message: "Rebuild the embedded Go component" }
+      - uses: kjanat/actions@fmt
+
+      - uses: autofix-ci/action@v1
+        with: { commit-message: "Rebuild the embedded Go component/format code" }
