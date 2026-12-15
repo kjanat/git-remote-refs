@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Mark the npm package as side-effect-free so bundlers can drop unused imports.
+
 ## [0.3.0] - 2026-12-15
 
 - Load a Git component into an existing wacogo engine with `LoadRuntime`, including engines shared with WASI Preview 3 guests. Missing or incompatible exports now fail at load time.
