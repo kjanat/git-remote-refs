@@ -3,9 +3,13 @@ import manifest from 'git-remote-refs/package.json' with { type: 'json' };
 import { getRef, listRefs, peel, type Ref, resolve } from './native.ts';
 
 const { arg, cli, CLIError, command, flag } = await import('@kjanat/dreamcli').catch(error => {
-	if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+	if (error.code !== 'ERR_MODULE_NOT_FOUND' || !error.message.includes("Cannot find package '@kjanat/dreamcli'")) {
+		throw error;
+	}
 	console.error(
-		'git-remote-refs requires @kjanat/dreamcli for the CLI. Reinstall with npm install --include=optional git-remote-refs.',
+		`The CLI requires DreamCLI. Run npm install --allow-remote=root @kjanat/dreamcli@${
+			manifest.optionalDependencies['@kjanat/dreamcli']
+		}`,
 	);
 	process.exit(1);
 });
