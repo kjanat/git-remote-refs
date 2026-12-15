@@ -8,15 +8,49 @@
 				"pkg:golang/github.com/kjanat/git-remote-refs/go"
 			],
 			"versionScope": "one-for-stream",
+			"versionFiles": [
+				{
+					"path": "CHANGELOG.md",
+					"format": "keep-a-changelog"
+				},
+				{
+					"path": "Cargo.toml",
+					"format": "toml",
+					"key": [
+						"workspace",
+						"package",
+						"version"
+					]
+				},
+				{
+					"path": "Cargo.lock",
+					"format": "text",
+					"pattern": "^name = \"git-remote-refs(?:-component|-wasm)?\"\\r?\\nversion = \"(?<version>[^\"\\r\\n]+)\"$"
+				},
+				{
+					"path": "package.json",
+					"format": "json",
+					"key": [
+						"version"
+					]
+				},
+				{
+					"path": "package-lock.json",
+					"format": "text",
+					"pattern": "^[ \\t]*\"name\": \"git-remote-refs\",\\r?\\n[ \\t]*\"version\": \"(?<version>[^\"\\r\\n]+)\""
+				}
+			],
 			"mustPublish": [
 				"pkg:cargo/git-remote-refs",
 				"pkg:npm/git-remote-refs"
 			],
-			"credentials": [
-				"crates-io",
-				"npm-token"
-			],
-			"promote": {
+			"prepare": {
+				"strategy": "managed",
+				"workflow": {
+					"file": "prepare-release.yml"
+				}
+			},
+			"release": {
 				"publishWhen": "approved-in-beepboop",
 				"workflow": {
 					"file": "release.yml",
@@ -36,7 +70,7 @@
 					"file": "release.yml",
 					"mode": "dispatch",
 					"needs": [
-						"promote"
+						"release"
 					],
 					"inputs": {
 						"release_operation": "npm"
@@ -46,7 +80,7 @@
 					],
 					"artifactInputs": [
 						{
-							"operation": "promote",
+							"operation": "release",
 							"output": "packages"
 						}
 					]
@@ -70,7 +104,7 @@
 					},
 					"artifactInputs": [
 						{
-							"operation": "promote",
+							"operation": "release",
 							"output": "packages"
 						}
 					]

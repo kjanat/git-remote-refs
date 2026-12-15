@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [Unreleased]
 
 - Load a Git component into an existing wacogo engine with `LoadRuntime`, including engines shared with WASI Preview 3 guests. Missing or incompatible exports now fail at load time.
 - Upgrade wacogo to v0.7.0 and use its prebuilt WIT generator through mise.
@@ -9,7 +9,7 @@
 - Batch exact object reads and tag peeling in Go with `GetObjects` and `PeelMany`. Overlapping tag chains reuse verified objects. Each call retains up to 256 MiB of decoded payload and allows up to eight splits to recover from incomplete packs.
 - Reuse one compiled WebAssembly component across independent Go HTTP clients with `NewRuntime` and `Runtime.NewClient`.
 
-## 0.2.0
+## [0.2.0] - 2026-11-30
 
 - Add runtime exports for Bun, Node.js, Deno and Cloudflare Workers while preserving the root API and standalone browser loading.
 - Load WebAssembly through native source-phase imports in supported Node.js and Deno versions. Node.js versions without source-phase syntax support retain the filesystem loader.
@@ -17,27 +17,31 @@
 - Share the client implementation across runtime entrypoints.
 - Export the raw WebAssembly file at `git-remote-refs/wasm` for direct imports and custom loaders. Direct imports of this extensionless subpath in Wrangler require a `CompiledWasm` module rule.
 
-## 0.1.1 (2026-11-27)
+## [0.1.1] - 2026-11-27
 
 - Clarify how `resolveObject` handles annotated tags, missing objects, and full object IDs in a different hash format. Add regression tests in JavaScript and Go and check the Rust quickstart against the same ref fixtures.
 - Update the Go component runtime dependency `wacogo` to 0.3.9 and rebuild the embedded Wasm with `sha2` 0.11.2.
 
-[Release](https://github.com/kjanat/git-remote-refs/releases/tag/v0.1.1) · [Changes since 0.1.0](https://github.com/kjanat/git-remote-refs/compare/v0.1.0...v0.1.1)
+[Release](https://github.com/kjanat/git-remote-refs/releases/tag/v0.1.1)
 
-## 0.1.0 (2026-11-24)
+## [0.1.0] - 2026-11-24
 
 - Add JavaScript `resolveObject` and Go `ResolveObject` to resolve a name and fetch its exact object with one discovery request.
 - Bound HTTP response bodies while streaming. JavaScript `maxResponseBytes` and Go `ClientOptions.MaxResponseBytes` configure the limit, which defaults to 264 MiB.
 - Correct the Rust quickstart to request every ref candidate used by name resolution and explain incomplete ref coverage.
 - Export `git-remote-refs/package.json` for package metadata access.
 
-[Release](https://github.com/kjanat/git-remote-refs/releases/tag/v0.1.0) · [Changes since 0.0.0](https://github.com/kjanat/git-remote-refs/compare/v0.0.0...v0.1.0)
+[Release](https://github.com/kjanat/git-remote-refs/releases/tag/v0.1.0)
 
-## 0.0.0 (2026-11-23)
+## [0.0.0] - 2026-11-23
 
 - Publish the initial JavaScript package, Rust crate, Go module and WebAssembly component, sharing one Rust core.
 - Read refs over Git smart HTTP without cloning, resolve short names in Git order, fetch and verify objects, peel tag chains and parse saved ref advertisements.
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Release](https://github.com/kjanat/git-remote-refs/releases/tag/v0.0.0)
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/kjanat/git-remote-refs/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/kjanat/git-remote-refs/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/kjanat/git-remote-refs/compare/v0.0.0...v0.1.0
+[0.0.0]: https://github.com/kjanat/git-remote-refs/releases/tag/v0.0.0
