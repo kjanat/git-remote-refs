@@ -102,29 +102,12 @@ const follow = command('peel')
 		else out.log(target.oid);
 	});
 
-const program = cli('git-remote-refs')
+await cli('git-remote-refs')
 	.manifest(manifest)
 	.links()
 	.description('Inspect remote Git references')
 	.command(get)
 	.command(list)
 	.command(follow)
-	.completions({ as: 'flag' });
-
-const argv = process.argv.slice();
-// Route the legacy command through the flag without advertising a second command.
-if (argv[2] === 'completions') argv[2] = '--completions';
-if (!argv.some(arg => arg === '--completions' || arg.startsWith('--completions='))) {
-	await program.run();
-}
-
-const { createAdapter } = await import('@kjanat/dreamcli/runtime');
-const adapter = createAdapter();
-await program.run({
-	adapter: {
-		...adapter,
-		argv,
-		// DreamCLI 5.8 still prints subcommand examples in the script header.
-		stdout: text => adapter.stdout(text.replace(/^(#.*?git-remote-refs )completions /gm, '$1--completions ')),
-	},
-});
+	.completions({ as: 'flag', alias: 'hidden' })
+	.run();
