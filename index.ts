@@ -1,5 +1,5 @@
-import { createClient } from './client.js';
-import { loadWasm } from './runtime-wasm-loader.js';
+import { createClient } from './client.ts';
+import { loadWasm } from './runtime-wasm-loader.ts';
 export type {
 	Fetched,
 	GitObject,
@@ -17,7 +17,7 @@ export type {
 	ResolvedObject,
 	Signature,
 	TreeEntry,
-} from './client.js';
-export { parseAdvertisement } from './client.js';
+} from './client.ts';
+export { parseAdvertisement } from './client.ts';
 
 export const { init, listRefs, getRef, resolve, resolveObject, getObject, peel } = createClient(loadWasm);

@@ -36,6 +36,16 @@ console.log(tag.oid); // 31ecd61e…  annotated tag
 console.log(tag.peeled); // 220b76cf…  commit
 ```
 
+### Command line
+
+Print the advertised target of the same tag without cloning or downloading a packfile.
+
+```sh
+npx git-remote-refs get kjanat/actionlint v1.17.1 --peeled
+```
+
+See the [CLI guide](https://github.com/kjanat/git-remote-refs/blob/master/docs/javascript.md#command-line) for filtering branches and tags, JSON output and shell completions.
+
 ## Go
 
 Follow two release tags to their commits in one batch. If you have tag names instead of object IDs, [list and fetch them in one session](https://github.com/kjanat/git-remote-refs/blob/master/docs/go.md#list-and-fetch-in-one-session) to share discovery.

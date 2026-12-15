@@ -13,6 +13,27 @@ console.log(resolution);
 console.log(object?.kind, object?.oid);
 ```
 
+## Command line
+
+Use Node.js 22.22.2 or newer. Pass a GitHub `owner/repo` or a full HTTP(S) URL.
+
+```sh
+npx git-remote-refs get kjanat/actionlint
+npx git-remote-refs get kjanat/actionlint v1.17.1 --tag --peeled
+npx git-remote-refs get kjanat/actionlint refs/tags/v1.17.1 --json
+npx git-remote-refs list kjanat/actionlint v1. --tags --names
+npx git-remote-refs ls https://github.com/kjanat/actionlint.git --branches
+npx git-remote-refs peel kjanat/actionlint v1.17.1 --json
+```
+
+- **`get <repo> [name]`** prints one ID, defaulting to `HEAD`. Short names follow Git’s lookup order. Use `--branch` (`-b`) or `--tag` (`-t`) with a short name to disambiguate. A missing ref exits with status 2. A full object ID passes through without checking that the object exists.
+- **`list <repo> [prefix]`** (alias `ls`) prints tab-separated IDs and full names. Unborn refs show `unborn` in the ID column. Filter by literal prefix or use `--tags` (`-t`) and `--branches` (`-b`) to match within those namespaces. `--names` (`-n`) drops IDs and strips the namespace when exactly one is selected.
+- **`peel <repo> <name>`** downloads and verifies objects until it reaches a non-tag object, then prints its ID. With `--json` it returns the ordered chain of object kinds and IDs.
+
+Both `get` and `list` avoid packfiles. Add `--peeled` (`-p`) to prefer the advertised target, falling back to the original ID. With `--json`, `id` is the selected value, `oid` is the original ID and `peeled` is present when advertised.
+
+For regular use, run `npm install --global git-remote-refs`, then `git-remote-refs get --help` or `git-remote-refs --completions zsh` (also supports `bash`, `fish` and `powershell`). Omit the shell name for automatic detection. DreamCLI is optional. Installing with `--omit=optional` keeps the library usable and disables the CLI.
+
 ## Choose an operation
 
 | Function                       | Returns                                                                                                                           |
@@ -55,7 +76,7 @@ The `git-remote-refs/wasm` subpath exports the raw WebAssembly file for direct i
 }
 ```
 
-Browsers, including Chromium, use the default URL loader. Serve the package's `wasm/` directory next to `index.js`, and route requests through an origin that allows cross-origin reads.
+Browsers, including Chromium, use the default URL loader. Serve the contents of `dist/` together and import `index.js` from that directory.
 
 ### Initialization and retries
 

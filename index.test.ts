@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { deflateSync } from 'node:zlib';
-import type { RemoteOptions } from './index.js';
-import { getObject, getRef, listRefs, parseAdvertisement, peel, resolve, resolveObject } from './index.js';
+import type { RemoteOptions } from './index.ts';
+import { getObject, getRef, listRefs, parseAdvertisement, peel, resolve, resolveObject } from './index.ts';
 
 type Fetch = NonNullable<RemoteOptions['fetch']>;
 
@@ -457,4 +459,97 @@ test('the Wasm Remote refuses work before discovery', async () => {
 	} finally {
 		remote.free();
 	}
+});
+
+async function serveCLI(t: import('node:test').TestContext, server: ReturnType<typeof createServer>) {
+	t.after(() => {
+		server.close();
+	});
+	await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+	const address = server.address();
+	assert.ok(address && typeof address !== 'string');
+	const url = 'http://127.0.0.1:' + address.port + '/sha1.git';
+	const cli = fileURLToPath(new URL('./dist/cli.js', import.meta.url));
+	return async function run(command: string, ...args: string[]) {
+		const { stdout } = await promisify(execFile)(process.execPath, [cli, command, url, ...args]);
+		return stdout.trim();
+	};
+}
+
+test('CLI resolves and filters refs and follows nested tags', async t => {
+	const server = createServer(async (req, res) => {
+		const chunks = [];
+		for await (const chunk of req) chunks.push(chunk);
+		const response = await fetch('http://fixtures' + req.url, {
+			method: req.method!,
+			headers: req.headers as Record<string, string>,
+			body: new Uint8Array(Buffer.concat(chunks)),
+		});
+		res.writeHead(response.status, Object.fromEntries(response.headers));
+		res.end(new Uint8Array(await response.arrayBuffer()));
+	});
+	const run = await serveCLI(t, server);
+	const main = rev('sha1', 'main');
+	assert.equal(await run('get'), main);
+	assert.equal(await run('get', 'v2', '-b'), rev('sha1', 'refs/heads/v2'));
+	assert.equal(await run('get', 'v2', '-t'), main);
+	assert.equal(await run('get', 'annotated', '--peeled'), main);
+	assert.deepEqual(JSON.parse(await run('get', 'refs/tags/annotated', '--json')), {
+		name: 'refs/tags/annotated',
+		oid: rev('sha1', 'annotated'),
+		peeled: main,
+		id: rev('sha1', 'annotated'),
+	});
+	assert.equal(await run('ls', 'v', '--tags', '--names'), 'v2');
+	assert.deepEqual(JSON.parse(await run('list', 'missing', '--json')), []);
+	assert.equal(await run('peel', 'nested'), main);
+	await assert.rejects(run('get', 'missing'), { code: 2, stdout: '', stderr: /No matching ref/ });
+	await assert.rejects(run('get', '-b', '-t', 'v2'), { code: 2, stdout: '', stderr: /Choose either/ });
+});
+
+test('CLI filters refs and unborn symrefs when a Git v2 server ignores ref-prefix', async t => {
+	const oid = 'a'.repeat(40);
+	const packet = (line: string) => (Buffer.byteLength(line) + 4).toString(16).padStart(4, '0') + line;
+	const server = createServer((req, res) => {
+		req.resume();
+		if (req.method === 'GET') {
+			res.setHeader('content-type', 'application/x-git-upload-pack-advertisement');
+			res.end(packet('version 2\n') + packet('ls-refs=unborn\n') + '0000');
+			return;
+		}
+		res.setHeader('content-type', 'application/x-git-upload-pack-result');
+		res.end(
+			packet(oid + ' refs/tags/v1\n')
+				+ packet(oid + ' refs/heads/main\n')
+				+ packet('unborn HEAD symref-target:refs/heads/next\n')
+				+ '0000',
+		);
+	});
+	const run = await serveCLI(t, server);
+	const list = (...args: string[]) => run('list', ...args);
+	assert.equal(await list('v', '--tags', '--names'), 'v1');
+	assert.equal(await list('--branches'), oid + '\trefs/heads/main');
+	assert.deepEqual(JSON.parse(await list('v', '--tags', '--json')), [{ name: 'refs/tags/v1', oid, id: oid }]);
+	assert.deepEqual(JSON.parse(await list('--tags', '--branches', '--names', '--json')), [
+		'refs/heads/main',
+		'refs/tags/v1',
+	]);
+	assert.equal(await list('--names'), 'refs/heads/main\nrefs/tags/v1\nHEAD');
+});
+
+test('CLI advertises only the completion flag and keeps the legacy command working', () => {
+	const cli = fileURLToPath(new URL('./dist/cli.js', import.meta.url));
+	const run = (...args: string[]) =>
+		execFileSync(process.execPath, [cli, ...args], {
+			encoding: 'utf8',
+			env: { ...process.env, SHELL: '/bin/zsh', NO_COLOR: '1' },
+		});
+	const help = run('--help');
+	assert.match(help, /--completions/);
+	assert.doesNotMatch(help, /^\s*completions\s/m);
+	const zsh = run('--completions', 'zsh');
+	assert.match(zsh, /^#compdef git-remote-refs/m);
+	assert.doesNotMatch(zsh, /git-remote-refs completions zsh/);
+	assert.equal(run('completions', 'zsh'), zsh);
+	assert.equal(run('--completions'), zsh);
 });

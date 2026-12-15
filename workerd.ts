@@ -1,4 +1,4 @@
-import { createClient } from './client.js';
+import { createClient } from './client.ts';
 import initWasm from './wasm/git_remote_refs_wasm.js';
 import mod from './wasm/git_remote_refs_wasm_bg.wasm';
 export type {
@@ -18,8 +18,8 @@ export type {
 	ResolvedObject,
 	Signature,
 	TreeEntry,
-} from './client.js';
-export { parseAdvertisement } from './client.js';
+} from './client.ts';
+export { parseAdvertisement } from './client.ts';
 
 export const { init, listRefs, getRef, resolve, resolveObject, getObject, peel } = createClient(
 	input => initWasm(input ?? { module_or_path: mod }),

@@ -7,6 +7,7 @@
 		],
 		"module": "nodenext",
 		"moduleResolution": "nodenext",
+		"allowImportingTsExtensions": true,
 		"types": [
 			"node"
 		],
@@ -21,15 +22,8 @@
 		"noEmit": true,
 		"skipLibCheck": false
 	},
-	"files": [
-		"index.ts",
-		"workerd.ts",
-		"wasm-modules.d.ts",
-		"index.test.ts",
-		"scripts/build-javascript.ts",
-		"tests/browser.ts",
-		"tests/package.test.ts",
-		"native.ts",
-		"source-phase-wasm.ts"
+	"include": [
+		"*.ts",
+		"tests/**/*.ts"
 	]
 }

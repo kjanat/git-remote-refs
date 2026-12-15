@@ -1,4 +1,4 @@
-import type { InitArgument } from './client.js';
+import type { InitArgument } from './client.ts';
 import type { InitOutput } from './wasm/git_remote_refs_wasm.js';
 import initWasm from './wasm/git_remote_refs_wasm.js';
 

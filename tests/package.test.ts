@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import * as browserAPI from '../index.js';
+import * as browserAPI from '../index.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const consumer = `
@@ -155,6 +155,11 @@ test('packed public entry works in Node, Bun, Deno, browser and workerd', async 
 	], {
 		cwd: directory,
 		stdio: 'pipe',
+	});
+	await t.test('packed CLI reports its own version from the consumer directory', async () => {
+		const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+		const bin = join(directory, 'node_modules/.bin/git-remote-refs');
+		assert.equal(execFileSync(bin, ['--version'], { cwd: directory, encoding: 'utf8' }).trim(), manifest.version);
 	});
 	await writeFile(join(directory, 'consumer.mjs'), consumer);
 	await writeFile(
@@ -332,7 +337,10 @@ export { reference };
 				files: ['consumer.ts'],
 			}),
 		);
-		execFileSync('tsrs', ['--project', join(directory, 'tsconfig.json')], { cwd: directory, stdio: 'inherit' });
+		execFileSync(join(root, 'node_modules/.bin/tsrs'), ['--project', join(directory, 'tsconfig.json')], {
+			cwd: directory,
+			stdio: 'inherit',
+		});
 	});
 	// Keep the unpinned test tools outside the packed consumer's dependencies.
 	const version = process.env.PLAYWRIGHT_DOCKER_VERSION;
@@ -352,7 +360,7 @@ export { reference };
 		cwd: tools,
 		stdio: 'inherit',
 	});
-	await t.test('browser serves only index.js and wasm directory', () => {
+	await t.test('browser loads the packed dist directory', () => {
 		const script = join(root, 'tests/browser.ts');
 		if (version) {
 			verifyProbe(execFileSync('docker', [
