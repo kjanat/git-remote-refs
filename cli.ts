@@ -70,6 +70,14 @@ const list = command('list')
 		if (!namespaces.length) namespaces.push('');
 		const prefixes = namespaces.map(ns => ns + (args.prefix ?? '')).filter(Boolean);
 		const { refs, unborn } = await listRefs(repository(args.repo), { prefixes });
+		// Git v2 servers may ignore ref-prefix. Filter before shortening names.
+		if (prefixes.length) {
+			for (const records of [refs, unborn]) {
+				for (const name of records.keys()) {
+					if (!prefixes.some(prefix => name.startsWith(prefix))) records.delete(name);
+				}
+			}
+		}
 		if (flags.names) {
 			const skip = namespaces.length === 1 ? namespaces[0]!.length : 0;
 			const names = [...refs.keys(), ...unborn.keys()].map(name => name.slice(skip));
