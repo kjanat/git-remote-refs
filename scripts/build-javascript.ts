@@ -20,3 +20,11 @@ await build({
 	external: ['./wasm/*'],
 	outdir: '.',
 });
+
+await build({
+	entryPoints: ['cli.ts'],
+	format: 'esm',
+	platform: 'node',
+	target: 'es2023',
+	outdir: '.',
+});

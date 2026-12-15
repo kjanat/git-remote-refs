@@ -11,3 +11,4 @@
 /runtime-wasm-loader.d.ts
 /source-phase-wasm.js
 /source-phase-wasm.d.ts
+/cli.js

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { deflateSync } from 'node:zlib';
 import type { RemoteOptions } from './index.js';
@@ -457,4 +459,46 @@ test('the Wasm Remote refuses work before discovery', async () => {
 	} finally {
 		remote.free();
 	}
+});
+
+test('CLI resolves and filters refs and follows nested tags', async t => {
+	const server = createServer(async (req, res) => {
+		const chunks = [];
+		for await (const chunk of req) chunks.push(chunk);
+		const response = await fetch('http://fixtures' + req.url, {
+			method: req.method!,
+			headers: req.headers as Record<string, string>,
+			body: new Uint8Array(Buffer.concat(chunks)),
+		});
+		res.writeHead(response.status, Object.fromEntries(response.headers));
+		res.end(new Uint8Array(await response.arrayBuffer()));
+	});
+	t.after(() => {
+		server.close();
+	});
+	await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+	const address = server.address();
+	assert.ok(address && typeof address !== 'string');
+	const url = 'http://127.0.0.1:' + address.port + '/sha1.git';
+	const cli = fileURLToPath(new URL('./cli.js', import.meta.url));
+	async function run(command: string, ...args: string[]) {
+		const { stdout } = await promisify(execFile)(process.execPath, [cli, command, url, ...args]);
+		return stdout.trim();
+	}
+	const main = rev('sha1', 'main');
+	assert.equal(await run('get'), main);
+	assert.equal(await run('get', 'v2', '-b'), rev('sha1', 'refs/heads/v2'));
+	assert.equal(await run('get', 'v2', '-t'), main);
+	assert.equal(await run('get', 'annotated', '--peeled'), main);
+	assert.deepEqual(JSON.parse(await run('get', 'refs/tags/annotated', '--json')), {
+		name: 'refs/tags/annotated',
+		oid: rev('sha1', 'annotated'),
+		peeled: main,
+		id: rev('sha1', 'annotated'),
+	});
+	assert.equal(await run('ls', 'v', '--tags', '--names'), 'v2');
+	assert.deepEqual(JSON.parse(await run('list', 'missing', '--json')), []);
+	assert.equal(await run('peel', 'nested'), main);
+	await assert.rejects(run('get', 'missing'), { code: 2, stdout: '', stderr: /No matching ref/ });
+	await assert.rejects(run('get', '-b', '-t', 'v2'), { code: 2, stdout: '', stderr: /Choose either/ });
 });

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add a DreamCLI-powered npm executable to list refs, resolve names and follow tag chains. Library imports still work with optional dependencies omitted.
+
 ## [0.3.1] - 2026-12-15
 
 - Mark the npm package as side-effect-free so bundlers can drop unused imports.

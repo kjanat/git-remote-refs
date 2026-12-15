@@ -34,7 +34,11 @@
 		"./package.json": "./package.json",
 		"./wasm": "./wasm/git_remote_refs_wasm_bg.wasm"
 	},
+	"bin": {
+		"git-remote-refs": "./cli.js"
+	},
 	"files": [
+		"cli.js",
 		"index.js",
 		"index.d.ts",
 		"client.d.ts",
@@ -64,5 +68,8 @@
 	},
 	"allowScripts": {
 		"esbuild": true
+	},
+	"optionalDependencies": {
+		"@kjanat/dreamcli": "^5.8.0"
 	}
 }

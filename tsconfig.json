@@ -26,6 +26,7 @@
 		"workerd.ts",
 		"wasm-modules.d.ts",
 		"index.test.ts",
+		"cli.ts",
 		"scripts/build-javascript.ts",
 		"tests/browser.ts",
 		"tests/package.test.ts",
