@@ -38,7 +38,7 @@ const get = command('get')
 	.flag('tag', flag.boolean().alias('t').describe('Look up a tag by its exact short name'))
 	.flag('branch', flag.boolean().alias('b').describe('Look up a branch by its exact short name'))
 	.flag('peeled', peeled)
-	.example('git-remote-refs get kjanat/actionlint v1.17.1 --peeled', 'Print the release target')
+	.example(({ name }) => `${name} get kjanat/actionlint v1.17.1 --peeled`, 'Print the release target')
 	.action(async ({ args, flags, out }) => {
 		if (flags.tag && flags.branch) {
 			throw new CLIError('Choose either --tag or --branch.', { code: 'INVALID_ARGUMENT', exitCode: 2 });
@@ -62,7 +62,7 @@ const list = command('list')
 	.flag('branches', flag.boolean().alias('b').describe('Include branches'))
 	.flag('names', flag.boolean().alias('n').describe('Print names only, removing the selected namespace'))
 	.flag('peeled', peeled)
-	.example('git-remote-refs list kjanat/actionlint v1. --tags --names', 'Find v1 tags')
+	.example(({ name }) => `${name} list kjanat/actionlint v1. --tags --names`, 'Find v1 tags')
 	.action(async ({ args, flags, out }) => {
 		const namespaces: string[] = [];
 		if (flags.tags) namespaces.push('refs/tags/');
