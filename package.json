@@ -35,7 +35,7 @@
 		"./wasm": "./wasm/git_remote_refs_wasm_bg.wasm"
 	},
 	"bin": {
-		"git-remote-refs": "./cli.js"
+		"git-remote-refs": "cli.js"
 	},
 	"files": [
 		"cli.js",
