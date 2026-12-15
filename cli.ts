@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createRequire } from 'node:module';
+import manifest from './package.json' with { type: 'json' };
 import { getRef, listRefs, peel, type Ref, resolve } from './native.js';
 
 const { arg, cli, CLIError, command, flag } = await import('@kjanat/dreamcli').catch(error => {
@@ -103,7 +103,8 @@ const follow = command('peel')
 	});
 
 const program = cli('git-remote-refs')
-	.version(createRequire(import.meta.url)('./package.json').version)
+	.manifest(manifest)
+	.links()
 	.description('Inspect remote Git refs without cloning')
 	.command(get)
 	.command(list)

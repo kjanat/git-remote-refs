@@ -25,6 +25,6 @@ await build({
 	entryPoints: ['cli.ts'],
 	format: 'esm',
 	platform: 'node',
-	target: 'es2023',
+	target: 'node22',
 	outdir: '.',
 });
