@@ -89,7 +89,9 @@ Both `Client` and `Session` provide `ListRefs`, `GetRef`, `Resolve`, `ResolveObj
 - Supply at least one OID. Results follow input order, including duplicates. Duplicate IDs share an object. Treat the results as read-only.
 - A batch normally uses one fetch for all distinct OIDs. Git can omit an explicitly requested tree when its commit is in the same filtered pack. The client splits a verified but incomplete batch in half and retries both halves. A rejected request, malformed pack or missing singleton fails the call immediately. Errors never return partial results.
 
-Each call can retain up to 100,000 distinct objects, including extra objects sent by the server. All rounds share a budget of eight splits, or at most 16 extra fetches. Exceeding either limit returns `CodeLimitExceeded`. For large inputs, especially mixed commit and tree requests, send smaller batches in the same session to reuse discovery. Each batch gets a fresh budget and releases its lookup table when it returns.
+Each call can retain up to 100,000 distinct objects and 256 MiB of decoded payload across all rounds and splits. This counts blob contents, text and referenced object IDs once per object, including extras the server sends. The limit covers data kept between fetches. Temporary decoding buffers and Go bookkeeping use additional memory.
+
+All rounds share a budget of eight splits, or at most 16 extra fetches. Exceeding any limit returns `CodeLimitExceeded`. For large inputs, especially mixed commit and tree requests, send smaller batches in the same session to reuse discovery. Each batch gets a fresh budget and releases its lookup table when it returns.
 
 See [Git protocol behavior](protocol.md) for prefix matching, object formats and server requirements.
 

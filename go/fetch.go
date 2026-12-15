@@ -9,23 +9,62 @@ import (
 
 const (
 	maxTagChain = 16
-	// Match the decoder's object count limit across all packs in a call.
+	// Apply the decoder's count and size limits across all packs in a call.
 	maxBatchObjects = 100_000
+	maxBatchBytes   = 256 << 20
 	// Each split adds two fetches. Share the budget across all peel rounds.
 	maxBatchSplits = 8
 )
 
 type objectBatch struct {
-	objects map[string]Object
-	splits  int
+	objects       map[string]Object
+	retainedBytes int64
+	splits        int
 }
 
 func (b *objectBatch) put(oid string, obj Object) error {
-	b.objects[oid] = obj
-	if len(b.objects) > maxBatchObjects {
+	existing, known := b.objects[oid]
+	if existing != nil {
+		return nil // An earlier pack already supplied this object.
+	}
+	if !known && len(b.objects) >= maxBatchObjects {
 		return &Error{Code: CodeLimitExceeded, Detail: "batch object count"}
 	}
+	if obj != nil { // Pending wants reserve only an object slot.
+		size := payloadBytes(obj)
+		if size > maxBatchBytes-b.retainedBytes {
+			return &Error{Code: CodeLimitExceeded, Detail: "batch object bytes"}
+		}
+		b.retainedBytes += size
+	}
+	b.objects[oid] = obj
 	return nil
+}
+
+// Count variable-length data in the decoded object. The object count bounds
+// fixed-size metadata and lookup keys independently.
+func payloadBytes(obj Object) int64 {
+	var size int64
+	switch o := obj.(type) {
+	case *Blob:
+		size = int64(len(o.Data))
+	case *Tree:
+		for _, entry := range o.Entries {
+			size += int64(len(entry.Name) + len(entry.OID))
+		}
+	case *Commit:
+		size = int64(len(o.Tree) + len(o.Encoding) + len(o.Message) +
+			len(o.Author.Name) + len(o.Author.Email) + len(o.Committer.Name) + len(o.Committer.Email))
+		for _, parent := range o.Parents {
+			size += int64(len(parent))
+		}
+	case *Tag:
+		size = int64(len(o.Target) + len(o.Name) + len(o.Message))
+		if o.Tagger != nil {
+			size += int64(len(o.Tagger.Name) + len(o.Tagger.Email))
+		}
+	}
+	return size
 }
 
 // GetObject fetches an exact OID without listing refs or following tags.
@@ -197,7 +236,9 @@ func (b *objectBatch) fetchInto(s *Session, oids []string) error {
 		if obj.ObjectID() != oids[i] {
 			return unexpected(want)
 		}
-		b.objects[oids[i]] = obj
+		if err := b.put(oids[i], obj); err != nil {
+			return err
+		}
 	}
 	for _, entry := range fetched.Objects {
 		if b.objects[entry.F0] != nil {
