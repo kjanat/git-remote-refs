@@ -83,7 +83,7 @@ vars = { cargo_locked = "{% if env.CI | default(value='false') == 'true' %} --lo
 env  = { RUSTFLAGS = "{{vars.rustflags}}" }
 run  = [
   "cargo build{{vars.cargo_locked}} --package git-remote-refs-component --profile {{vars.profile}} --target {{vars.target}}",
-  "wasm-tools component new target/{{vars.target}}/{{vars.profile}}/git_remote_refs_component.wasm --output {{vars.component}}",
+  "wasm-tools component new target/{{vars.target}}/{{vars.profile}}/git_remote_refs_component.wasm | wasm-tools strip --delete '^name$' --output {{vars.component}}",
 ]
 
 [tasks.version]
@@ -125,10 +125,6 @@ fail() {
 status() {
   curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' --user-agent "git-remote-refs release" "$1"
 }
-granted() {
-  beepboop secrets list --json | jq --exit-status --arg repo "$repo" --arg alias "$1" --arg environment "$2" \
-    'any(.grants[]; .repository == $repo and .alias == $alias and .operation == "release" and .environment == $environment)'
-}
 [[ "$(git branch --show-current)" == master ]] || fail "check out master first"
 git diff --quiet && git diff --cached --quiet || fail "commit or stash your changes first"
 git fetch --quiet origin master
@@ -146,12 +142,6 @@ passed="$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$sha&status
 (( passed > 0 )) || fail "CI has not passed on $sha"
 [[ "$(status "https://crates.io/api/v1/crates/git-remote-refs/$version")" == 404 ]] || fail "crates.io already has git-remote-refs $version"
 [[ "$(status "https://registry.npmjs.org/git-remote-refs/$version")" == 404 ]] || fail "npm already has git-remote-refs $version"
-if [[ "$(status https://crates.io/api/v1/crates/git-remote-refs)" == 404 ]]; then
-  granted crates-io crates-io || fail "the first crates.io release needs: beepboop secrets grant $repo crates-io --operation release --environment crates-io"
-fi
-if [[ "$(status https://registry.npmjs.org/git-remote-refs)" == 404 ]]; then
-  granted npm-token npm || fail "the first npm release needs: beepboop secrets grant $repo npm-token --operation release --environment npm"
-fi
 message=("$tag")
 [[ -z "$summary" ]] || message+=("$summary")
 git tag --sign "$tag" --file <(printf '%s\n\n' "${message[@]}")

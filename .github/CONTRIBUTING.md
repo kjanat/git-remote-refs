@@ -57,6 +57,16 @@ the Go module share a version. Beepboop plans from `master` and owns workflow
 dispatch, retries, and signed tags. Use its CLI for releases, including recovery.
 The legacy `mise run release` task pushes tags directly and bypasses this process.
 
+Add release notes under `## [Unreleased]` in `CHANGELOG.md`. Beepboop dates
+the new section, updates comparison links and prepares a version PR with
+both manifests and lockfiles. The Go module gets its version from its tag.
+The component build removes core Wasm debug names because Rust includes
+version-dependent hashes in them. A version bump alone should leave the
+embedded component unchanged.
+
+Both registries use GitHub Actions OIDC from `release.yml` through the
+`crates-io` and `npm` environments. Publishing stops if authentication fails.
+
 1. **Preview the release.** From this checkout, run
    `mise exec -- beepboop release patch --dry-run`. Review the source commit,
    selected packages, and version changes. Use `minor`, `major`, or an explicit
