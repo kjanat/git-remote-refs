@@ -32,7 +32,7 @@ async function lookup(url: string, name: string): Promise<Ref & { name: string |
 }
 
 const get = command('get')
-	.description('Print one object ID without fetching a packfile')
+	.description('Resolve a branch, tag or ref to an object ID')
 	.arg('repo', repo)
 	.arg('name', arg.string().optional().describe('Branch, tag, full ref or object ID (default HEAD)'))
 	.flag('tag', flag.boolean().alias('t').describe('Look up a tag by its exact short name'))
@@ -55,7 +55,7 @@ const get = command('get')
 
 const list = command('list')
 	.alias('ls')
-	.description('List advertised IDs and ref names without fetching objects')
+	.description('List remote references')
 	.arg('repo', repo)
 	.arg('prefix', arg.string().optional().describe('Literal prefix, relative to --tags or --branches'))
 	.flag('tags', flag.boolean().alias('t').describe('Include tags'))
@@ -91,7 +91,7 @@ const list = command('list')
 	});
 
 const follow = command('peel')
-	.description('Fetch and verify objects, following tags to their final target')
+	.description('Follow annotated tags to their final target')
 	.arg('repo', repo)
 	.arg('name', arg.string().describe('Branch, tag, full ref or object ID'))
 	.action(async ({ args, out }) => {
@@ -105,7 +105,7 @@ const follow = command('peel')
 const program = cli('git-remote-refs')
 	.manifest(manifest)
 	.links()
-	.description('Inspect remote Git refs without cloning')
+	.description('Inspect remote Git references')
 	.command(get)
 	.command(list)
 	.command(follow)
