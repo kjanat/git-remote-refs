@@ -93,7 +93,7 @@ jobs:
         id: receipt
         env:
           GH_TOKEN: ${{ github.token }} 
-          API: repos/${{ github.workspace }}/actions/artifacts/${{ needs.checks.outputs.artifact-id }}
+          API: repos/${{ github.repository }}/actions/artifacts/${{ needs.checks.outputs.artifact-id }}
           QUERY: '"artifacts=" + ([{id, name, digest, runId: .workflow_run.id, expiresAt: .expires_at}] | tojson)'
         run: gh api "${API}" --jq "${QUERY}" >>"${GITHUB_OUTPUT}"
 
