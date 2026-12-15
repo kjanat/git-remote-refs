@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -155,6 +155,11 @@ test('packed public entry works in Node, Bun, Deno, browser and workerd', async 
 	], {
 		cwd: directory,
 		stdio: 'pipe',
+	});
+	await t.test('packed CLI reports its own version from the consumer directory', async () => {
+		const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+		const bin = join(directory, 'node_modules/.bin/git-remote-refs');
+		assert.equal(execFileSync(bin, ['--version'], { cwd: directory, encoding: 'utf8' }).trim(), manifest.version);
 	});
 	await writeFile(join(directory, 'consumer.mjs'), consumer);
 	await writeFile(

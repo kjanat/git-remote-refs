@@ -75,7 +75,7 @@ depends = "cargo:build"
 hide    = true
 
 [tasks.build]
-run     = ["tsrs --project tsconfig.build.json", "node scripts/build-javascript.ts"]
+run     = ["tsrs --project tsconfig.build.json", "npm exec --no -- tsdown"]
 depends = "wasm-bindgen:build"
 
 [tasks."component:build"]
