@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
 - Build the npm package with tsdown and TSRS. For direct browser hosting, serve the contents of `dist/` together.
 - Add a DreamCLI-powered npm executable to list refs, resolve names and follow tag chains. Library imports still work with optional dependencies omitted.
 
@@ -49,7 +51,8 @@
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/kjanat/git-remote-refs/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/kjanat/git-remote-refs/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/kjanat/git-remote-refs/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kjanat/git-remote-refs/compare/v0.1.1...v0.2.0
