@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-17
+
 - Both Wasm bindings reject overlapping v2 listings and stale replies. Custom hosts must finish each listing before retrying. If the transport fails, call `accept-list` (`acceptList` in JavaScript) with status `0` and an empty body.
 - Failed rediscovery now clears previous refs and capabilities in both Wasm bindings.
 - Reject empty ref names in protocol v2 replies even when a prefix filter would hide them.
@@ -65,7 +67,8 @@
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/kjanat/git-remote-refs/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/kjanat/git-remote-refs/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/kjanat/git-remote-refs/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/kjanat/git-remote-refs/compare/v0.3.0...v0.3.1

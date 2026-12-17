@@ -21,7 +21,7 @@
 				{
 					"path": "Cargo.lock",
 					"format": "text",
-					"pattern": "^name = \"git-remote-refs(?:-component|-wasm)?\"\\r?\\nversion = \"(?<version>[^\"\\r\\n]+)\"$"
+					"pattern": "^name = \"git-remote-refs(?:-[A-Za-z0-9_-]+)?\"\\r?\\nversion = \"(?<version>[^\"\\r\\n]+)\"$"
 				},
 				{
 					"path": "package.json",
