@@ -1,9 +1,9 @@
 use git_remote_refs as git;
-use git_remote_refs::Capabilities;
 use git_remote_refs::Discovery;
 use git_remote_refs::Error;
 use git_remote_refs::Limits;
 use git_remote_refs::ObjectId;
+use git_remote_refs_session::State;
 use js_sys::Reflect;
 use serde::Serialize;
 use serde_bytes::ByteBuf;
@@ -362,16 +362,10 @@ fn object_ids(oids: &[String]) -> Result<Vec<ObjectId>, JsValue> {
     oids.iter().map(|oid| oid.parse().map_err(error)).collect()
 }
 
-fn not_ready() -> JsValue {
-    error(Error::Protocol("discovery has not completed"))
-}
-
 #[wasm_bindgen(js_name = Remote)]
 pub struct JsRemote {
     remote: git::Remote,
-    discovery: Option<Discovery>,
-    list: Option<git::RefList>,
-    pending_prefixes: Option<Vec<String>>,
+    state: State,
 }
 
 #[wasm_bindgen(js_class = Remote)]
@@ -381,9 +375,7 @@ impl JsRemote {
     pub fn new(url: &str) -> Result<JsRemote, JsValue> {
         Ok(Self {
             remote: git::Remote::new(url).map_err(error)?,
-            discovery: None,
-            list: None,
-            pending_prefixes: None,
+            state: State::default(),
         })
     }
 
@@ -393,7 +385,7 @@ impl JsRemote {
         ts(&self.remote.discovery_request().into())
     }
 
-    /// Accepts a discovery response and clears any previous or pending listing.
+    /// Invalidates the previous session even on failure. Drain any outstanding listing reply before starting another.
     #[wasm_bindgen(js_name = acceptDiscovery)]
     pub fn accept_discovery(
         &mut self,
@@ -401,12 +393,9 @@ impl JsRemote {
         content_type: Option<String>,
         body: &[u8],
     ) -> Result<(), JsValue> {
-        let discovery = git::parse_discovery(&response(status, content_type.as_deref(), body))
-            .map_err(error)?;
-        self.discovery = Some(discovery);
-        self.list = None;
-        self.pending_prefixes = None;
-        Ok(())
+        self.state
+            .accept_discovery(&response(status, content_type.as_deref(), body))
+            .map_err(error)
     }
 
     /// Starts a listing for any matching prefix. An empty array selects all refs.
@@ -416,23 +405,11 @@ impl JsRemote {
         &mut self,
         prefixes: Vec<String>,
     ) -> Result<Option<Ts<GitRequest>>, JsValue> {
-        let borrowed: Vec<&str> = prefixes.iter().map(String::as_str).collect();
-        match self.discovery.as_ref().ok_or_else(not_ready)? {
-            Discovery::V0(list) => {
-                self.list = Some(list.clone().restrict(&borrowed).map_err(error)?);
-                Ok(None)
-            }
-            Discovery::V2(capabilities) => {
-                let pending = self
-                    .remote
-                    .ls_refs_request(capabilities, &borrowed)
-                    .map_err(error)?;
-                let request = ts(&GitRequest::from(pending))?;
-                self.list = None;
-                self.pending_prefixes = Some(prefixes);
-                Ok(Some(request))
-            }
-        }
+        self.state
+            .list_request(&self.remote, prefixes)
+            .map_err(error)?
+            .map(|request| ts(&GitRequest::from(request)))
+            .transpose()
     }
 
     /// Consumes the pending listing response. Start a new listing to retry after an error.
@@ -443,36 +420,26 @@ impl JsRemote {
         content_type: Option<String>,
         body: &[u8],
     ) -> Result<(), JsValue> {
-        let pending_prefixes = self.pending_prefixes.take();
-        let capabilities = self.capabilities()?;
-        let prefixes = pending_prefixes
-            .ok_or_else(|| error(Error::Protocol("no ref listing request is pending")))?;
-        let prefixes: Vec<&str> = prefixes.iter().map(String::as_str).collect();
-        let list = git::parse_ls_refs(
-            capabilities,
-            &response(status, content_type.as_deref(), body),
-            &prefixes,
-        )
-        .map_err(error)?;
-        self.list = Some(list);
-        Ok(())
+        self.state
+            .accept_list(&response(status, content_type.as_deref(), body))
+            .map_err(error)
     }
 
     /// Returns the last completed listing. Throws while a new listing is pending or after it fails.
     pub fn refs(&self) -> Result<Ts<RefList>, JsValue> {
-        ts(&RefList::from(self.list.as_ref().ok_or_else(not_ready)?))
+        ts(&RefList::from(self.state.list().map_err(error)?))
     }
 
     /// Checks Git’s candidate names against the current listing and reports any missing coverage.
     pub fn resolve(&self, name: &str) -> Result<Ts<Resolution>, JsValue> {
-        let list = self.list.as_ref().ok_or_else(not_ready)?;
+        let list = self.state.list().map_err(error)?;
         ts(&Resolution::from(git::resolve(list, name).map_err(error)?))
     }
 
     /// Returns the lowercase ID if the input matches the discovered hash format, otherwise undefined.
     #[wasm_bindgen(js_name = objectId)]
     pub fn object_id(&self, name: &str) -> Result<Option<String>, JsValue> {
-        let format = match self.discovery.as_ref().ok_or_else(not_ready)? {
+        let format = match self.state.discovery().map_err(error)? {
             Discovery::V0(list) => list.format,
             Discovery::V2(capabilities) => capabilities.object_format(),
         };
@@ -487,7 +454,7 @@ impl JsRemote {
         let wants = object_ids(&oids)?;
         let request = self
             .remote
-            .fetch_request(self.capabilities()?, &wants)
+            .fetch_request(self.state.capabilities().map_err(error)?, &wants)
             .map_err(error)?;
         ts(&GitRequest::from(request))
     }
@@ -503,7 +470,7 @@ impl JsRemote {
     ) -> Result<Ts<Fetched>, JsValue> {
         let wants = object_ids(&oids)?;
         let fetched = git::parse_fetch(
-            self.capabilities()?,
+            self.state.capabilities().map_err(error)?,
             &response(status, content_type.as_deref(), body),
             &wants,
             &Limits::default(),
@@ -521,13 +488,6 @@ impl JsRemote {
                 .map(|(oid, object)| (oid.to_hex(), GitObject::new(oid, object)))
                 .collect(),
         })
-    }
-
-    fn capabilities(&self) -> Result<&Capabilities, JsValue> {
-        match self.discovery.as_ref().ok_or_else(not_ready)? {
-            Discovery::V2(capabilities) => Ok(capabilities),
-            Discovery::V0(_) => Err(error(Error::UnsupportedFeature("Git protocol v2"))),
-        }
     }
 }
 

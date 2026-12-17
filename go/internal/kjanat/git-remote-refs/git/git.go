@@ -31,11 +31,11 @@ type Git interface {
 // satisfying Remote can be wrapped with NewRemoteHandle to
 // produce a handle that crosses component boundaries.
 type Remote interface {
-	// Accepts the discovery response and discards completed and pending listings.
+	// Clears previous refs and capabilities even on failure. Outstanding listing replies become stale.
 	AcceptDiscovery(ctx context.Context, response Response) (Result_Error, error)
 	// Verifies the pack and returns requested objects in input order alongside all decoded objects.
 	AcceptFetch(ctx context.Context, response Response, oids []string) (ResultFetchedError, error)
-	// Consumes a pending v2 response. Start a new request to retry a failed listing.
+	// Finish each v2 request once before starting another. Report transport failure with status zero and an empty body.
 	AcceptList(ctx context.Context, response Response) (Result_Error, error)
 	// Returns the original legacy listing, or none for protocol v2.
 	Advertisement(ctx context.Context) (ResultOptionRefListError, error)

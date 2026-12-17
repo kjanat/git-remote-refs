@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { deflateSync } from 'node:zlib';
-import type { RemoteOptions } from './index.ts';
+import { peelCache } from './client.ts';
+import type { GitObject, RemoteOptions } from './index.ts';
 import { getObject, getRef, init, listRefs, parseAdvertisement, peel, resolve, resolveObject } from './index.ts';
 
 type Fetch = NonNullable<RemoteOptions['fetch']>;
@@ -642,6 +643,25 @@ test('the Wasm Remote refuses work before discovery', async () => {
 	}
 });
 
+test('peel counts distinct objects and retained bytes across packs', () => {
+	function pack(oid: string, size: number) {
+		return new Map<string, GitObject>([[oid, { kind: 'blob', oid, data: new Uint8Array(size) }]]);
+	}
+	const cache = peelCache(2, 5);
+	const first = pack('a', 3);
+	cache.add(first);
+	cache.add(pack('b', 2));
+	cache.add(pack('a', 3));
+	assert.equal(cache.get('a'), first.get('a'));
+	assert.equal(cache.get('b')?.oid, 'b');
+	assert.throws(() => cache.add(pack('c', 0)), { code: 'limit-exceeded' });
+	const bytes = peelCache(3, 5);
+	bytes.add(first);
+	bytes.add(pack('b', 2));
+	assert.throws(() => bytes.add(pack('c', 1)), { code: 'limit-exceeded' });
+	assert.equal(bytes.get('c'), undefined);
+});
+
 test('peel reuses verified objects only within one chain', async () => {
 	const ids = ['nested', 'annotated', 'main'].map(name => rev('sha1', name));
 	const [outer, inner, target] = ids;
@@ -655,7 +675,7 @@ test('peel reuses verified objects only within one chain', async () => {
 			wants.push(want);
 			assert(wants.length <= 2);
 			const pack = execFileSync('git', ['-C', `${root}/sha1.git`, 'pack-objects', '--stdout'], {
-				input: `${(want === outer ? [outer, target] : [inner]).join('\n')}\n`,
+				input: `${want}\n${want === outer ? target : outer}\n`,
 				env: environment,
 			});
 			const packet = Buffer.from(`${(pack.length + 5).toString(16).padStart(4, '0')}\x01`);
@@ -698,6 +718,45 @@ test('Wasm Remote invalidates pending and stale listings and recovers on v2 and 
 		remote.acceptList(200, response.headers.get('content-type'), new Uint8Array(await response.arrayBuffer()));
 	}
 	try {
+		const orders: [string, string][] = [['refs/tags/', 'refs/heads/'], ['refs/heads/', 'refs/tags/']];
+		for (const [first, next] of orders) {
+			await discover(fetch);
+			remote.listRequest([first]);
+			assert.throws(() => remote.listRequest([next]), { code: 'protocol' });
+			remote.acceptList(200, 'application/x-git-upload-pack-result', Buffer.from('0000'));
+			assert.deepEqual(remote.refs().prefixes, [first]);
+			remote.listRequest([first]);
+			await discover(fetch);
+			assert.throws(() => remote.listRequest([next]), { code: 'protocol' });
+			assert.throws(() => remote.acceptList(200, 'application/x-git-upload-pack-result', Buffer.from('0000')), {
+				code: 'protocol',
+			});
+			unavailable();
+			await listing(next);
+			assert.deepEqual(remote.refs().prefixes, [next]);
+		}
+		for (const status of [503, 200]) {
+			for (const pending of [false, true]) {
+				await discover(fetch);
+				await listing('refs/tags/');
+				if (pending) remote.listRequest(['refs/heads/']);
+				assert.throws(() =>
+					remote.acceptDiscovery(status, 'application/x-git-upload-pack-advertisement', Uint8Array.of(0))
+				);
+				unavailable();
+				assert.throws(() => remote.fetchRequest(['1'.repeat(40)]), { code: 'protocol' });
+				assert.throws(() => remote.listRequest([]), { code: 'protocol' });
+				if (pending) {
+					assert.throws(() => remote.acceptList(200, 'application/x-git-upload-pack-result', Buffer.from('0000')));
+				}
+				await discover(backend({ v2: false }));
+				assert.equal(remote.listRequest([]), undefined);
+				assert(remote.refs().refs.has('refs/heads/main'));
+				await discover(fetch);
+				await listing('refs/heads/');
+				assert(remote.refs().refs.has('refs/heads/main'));
+			}
+		}
 		await discover(fetch);
 		await listing('refs/tags/');
 		assert(remote.refs().refs.has('refs/tags/v2'));
@@ -721,7 +780,12 @@ test('Wasm Remote invalidates pending and stale listings and recovers on v2 and 
 	}
 });
 
-async function serveCLI(t: import('node:test').TestContext, server: ReturnType<typeof createServer>, format = 'sha1') {
+async function serveCLI(
+	t: import('node:test').TestContext,
+	server: ReturnType<typeof createServer>,
+	format = 'sha1',
+	nodeArgs: string[] = [],
+) {
 	t.after(() => new Promise<void>((done, reject) => {
 		server.close(error => error ? reject(error) : done());
 		server.closeAllConnections();
@@ -732,7 +796,9 @@ async function serveCLI(t: import('node:test').TestContext, server: ReturnType<t
 	const url = `http://127.0.0.1:${address.port}/${format}.git`;
 	const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 	return async function run(command: string, ...args: string[]) {
-		const { stdout } = await promisify(execFile)(process.execPath, [cli, command, url, ...args], { timeout: 15_000 });
+		const { stdout } = await promisify(execFile)(process.execPath, [...nodeArgs, cli, command, url, ...args], {
+			timeout: 15_000,
+		});
 		return stdout.trim();
 	};
 }
@@ -878,39 +944,31 @@ test('CLI preserves HTTP status and separates unsupported operations from transp
 	await rejectsCLI(legacy('peel', 'annotated', '--json'), 'unsupported-feature');
 });
 
-test('CLI cancels stalled bodies and applies one deadline across successive requests', async t => {
-	let cancellations = 0;
+test('CLI cancels a stalled HTTP body and closes the response', { timeout: 15_000 }, async t => {
+	const closed = Promise.withResolvers<void>();
 	const stalled = await serveCLI(
 		t,
 		createServer((_req, res) => {
-			res.on('close', () => {
-				if (!res.writableEnded) cancellations++;
+			res.once('close', () => {
+				if (!res.writableEnded) closed.resolve();
 			});
 			res.write('000e');
 		}),
 	);
-	await assert.rejects(stalled('ls', '--timeout', '500'), { code: 1, stderr: /timed out/ });
-	await rejectsCLI(stalled('get', '--timeout', '500', '--json'), 'TIMEOUT');
-	assert.equal(cancellations, 2);
+	await rejectsCLI(stalled('get', '--timeout', '2000', '--json'), 'TIMEOUT');
+	await closed.promise;
+});
 
+test('CLI shares one HTTP budget across discovery, listing and fetch', async t => {
 	const commands: string[] = [];
-	const server = gitServer(commands, async (url, init) => {
-		const response = await fetch(url, init);
-		await new Promise(done => setTimeout(done, 400));
-		return response;
-	});
-	server.on('request', (_req, res) => {
-		res.on('close', () => {
-			if (!res.writableEnded) cancellations++;
-		});
-	});
-	const run = await serveCLI(t, server);
-	// Each response takes 400 ms, well inside the 1100 ms timeout, so only a deadline shared across requests expires.
-	// A slow runner can reach it during ls-refs instead of fetch.
+	const clock = new URL('../tests/http-clock.ts', import.meta.url);
+	const run = await serveCLI(t, gitServer(commands), 'sha1', ['--import', clock.href]);
+	await assert.rejects(run('ls', '--timeout', '500'), { code: 1, stderr: /timed out/ });
+	assert.deepEqual(commands.splice(0), ['discovery']);
 	await rejectsCLI(run('peel', 'nested', '--timeout', '1100', '--json'), 'TIMEOUT');
-	assert.deepEqual(commands.slice(0, 2), ['discovery', 'ls-refs']);
-	assert(commands.length <= 3, commands.join());
-	assert.equal(cancellations, 3);
+	assert.deepEqual(commands.splice(0), ['discovery', 'ls-refs']);
+	assert.equal(await run('peel', 'nested', '--timeout', '1201'), rev('sha1', 'main'));
+	assert.deepEqual(commands, ['discovery', 'ls-refs', 'fetch']);
 });
 
 test('CLI filters refs and unborn symrefs when a Git v2 server ignores ref-prefix', async (t) => {

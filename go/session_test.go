@@ -17,6 +17,31 @@ import (
 	"github.com/kjanat/wacogo/wasi"
 )
 
+func TestSessionRetriesListingAfterTransportFailure(t *testing.T) {
+	var failed atomic.Bool
+	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && !failed.Swap(true) {
+			w.Header().Set("Content-Length", "100")
+			_, _ = w.Write([]byte("000"))
+			return
+		}
+		backend.ServeHTTP(w, r)
+	})
+	err := shared.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
+		if _, err := s.ListRefs(); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatalf("first listing returned %v", err)
+		}
+		_, found, err := s.GetRef("refs/heads/main")
+		if err == nil && !found {
+			t.Fatal("retry lost the branch")
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSessionBatchesAdvertisedObjects(t *testing.T) {
 	var requests, wants atomic.Int32
 	server := serve(t, func(w http.ResponseWriter, r *http.Request) {

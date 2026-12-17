@@ -276,6 +276,9 @@ pub fn parse_ls_refs(
         let (Some(first), Some(name)) = (fields.next(), fields.next()) else {
             return Err(Error::Protocol("short ref record"));
         };
+        if name.is_empty() {
+            return Err(Error::Protocol("empty ref name"));
+        }
         let name = utf8(name)?;
         if list.refs.contains_key(&name) || list.unborn.contains_key(&name) {
             return Err(Error::Protocol("duplicate ref name"));
@@ -481,6 +484,17 @@ mod tests {
 
     #[test]
     fn v2_checks_unrequested_records_and_framing_before_filtering() {
+        for prefixes in [&[][..], &["refs/tags/"][..]] {
+            for record in [
+                format!("{A} "),
+                "unborn  symref-target:refs/heads/master".into(),
+            ] {
+                assert_eq!(
+                    v2_response(&v2_body(&[&record]), prefixes),
+                    Err(Error::Protocol("empty ref name"))
+                );
+            }
+        }
         let main = format!("{A} refs/heads/main");
         let tag = format!("{B} refs/tags/v1");
         let prefixes = &["refs/tags/"];

@@ -18,9 +18,8 @@ use git_remote_refs::parse_fetch;
 use git_remote_refs::parse_ls_refs;
 use git_remote_refs::resolve;
 use std::collections::BTreeMap;
-use support::Reply;
-
 mod support;
+use support::Reply;
 
 impl Reply {
     fn response(&self) -> Response<'_> {

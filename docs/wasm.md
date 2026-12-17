@@ -6,7 +6,9 @@ The component exports `kjanat:git-remote-refs/git` and has no imports. The [WIT 
 
 ## Resolve a GitHub release
 
-Run the [example host](../go/examples/resolve/main.go) from the repository root. If you use a downloaded component, match it to the Go module version. `LoadRuntime` checks the exported interface before returning a runtime. Older components without `remote.advertisement` will fail this check.
+Run the [example host](../go/examples/resolve/main.go) from the repository root.
+Use the component shipped with your Go module version.
+`LoadRuntime` checks the interface when it loads the file.
 
 ```sh
 go run ./go/examples/resolve ./go/git-remote-refs.wasm kjanat/actionlint@v1.17.1
@@ -29,7 +31,17 @@ The component constructs Git requests. Your host sends each request using the su
 
 After discovery, `advertisement()` returns the complete v0 ref list or `none` on v2. Reading it leaves both the current filtered list and any pending listing request intact.
 
-Reuse the remote for subsequent calls to the same repository and release it when finished. If you already know the object IDs, go straight from discovery to fetch. See [server requirements](protocol.md#server-requirements).
+Each remote accepts one v2 listing at a time. Finish it with one `accept-list` call.
+If the transport fails, send status zero and an empty body.
+The call returns an error and releases the slot for a retry.
+
+Every `accept-discovery` call invalidates previous refs and capabilities.
+If discovery fails, retry it. If a listing was in flight, finish it before starting another.
+The remote rejects the old reply. These rules also apply to the JavaScript Wasm binding.
+
+Reuse the remote for subsequent calls to the same repository and release it when finished.
+If you already know the object IDs, go straight from discovery to fetch.
+See [server requirements](protocol.md#server-requirements).
 
 ## Read the result
 
@@ -44,10 +56,23 @@ For a saved v0 advertisement, pass the bytes directly to `parse-advertisement`. 
 ```sh
 out=$(mktemp -d)
 npx --yes --package=@bytecodealliance/jco@1.43.0 jco transpile \
-  go/git-remote-refs.wasm --out-dir "$out" --name git-remote-refs \
+  go/git-remote-refs.wasm --out-dir "${out}" --name git-remote-refs \
   --instantiation sync --no-nodejs-compat
+git upload-pack --advertise-refs . >"${out}/refs.bin"
 ```
 
-The output contains an ES module, TypeScript declarations, and three core Wasm files. Call `instantiate` with a callback that returns each compiled `WebAssembly.Module` by filename and an empty imports object. The generated module needs no WASI shim.
+Read the checkout’s advertised `HEAD` with Node.js 22.22.2 or newer.
+This runs locally without a Git server or WASI shim.
 
-A Git protocol v2 fixture resolved `HEAD` in Node.js 22 and 26, Bun, Deno, Chromium, and workerd. The workerd test loaded all three Wasm modules as static imports without `nodejs_compat`. The npm package currently uses `wasm-bindgen`. Switching it to Jco would require adapting the HTTP wrappers for `getRef()` and `resolveObject()` and checking the packaged entry points in each runtime.
+```sh
+(
+  cd "${out}" && node --input-type=module <<'JS'
+import { readFileSync } from 'node:fs';
+import { instantiate } from './git-remote-refs.js';
+
+const { git } = instantiate(path => new WebAssembly.Module(readFileSync(path)), {});
+const listing = git.parseAdvertisement(readFileSync('refs.bin'));
+console.log(new Map(listing.refs).get('HEAD')?.oid);
+JS
+)
+```

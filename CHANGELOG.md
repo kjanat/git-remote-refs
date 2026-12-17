@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Both Wasm bindings reject overlapping v2 listings and stale replies. Failed rediscovery clears previous refs and capabilities.
+- Reject empty ref names in protocol v2 replies even when a prefix filter would hide them.
+- JavaScript callers can retry `init()` after repairing a failed native Wasm import without restarting the process.
+
 ## [0.5.0] - 2026-12-17
 
 - The CLI now rejects `list --names --peeled` with `INVALID_ARGUMENT` and exit code 2. Use either flag on its own.
@@ -69,3 +73,5 @@
 [0.1.1]: https://github.com/kjanat/git-remote-refs/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/kjanat/git-remote-refs/compare/v0.0.0...v0.1.0
 [0.0.0]: https://github.com/kjanat/git-remote-refs/releases/tag/v0.0.0
+
+<!-- markdownlint-disable-file MD013 -->

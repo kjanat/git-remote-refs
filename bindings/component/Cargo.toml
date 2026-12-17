@@ -11,9 +11,14 @@ publish     = false
 [lib]
 crate-type = ["cdylib"]
 
+[[test]]
+name = "component"
+path = "../../tests/git/component.rs"
+
 [dependencies]
-git-remote-refs = { path = "../.." }
-wit-bindgen     = { version = "0.64.0", default-features = false, features = ["macros", "realloc"] }
+git-remote-refs         = { path = "../.." }
+git-remote-refs-session = { path = "../session" }
+wit-bindgen             = { version = "0.64.0", default-features = false, features = ["macros", "realloc"] }
 
 [dev-dependencies]
 wasmtime = { version = "51.0.0", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
