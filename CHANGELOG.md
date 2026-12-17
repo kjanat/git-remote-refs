@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
 - The CLI now rejects `list --names --peeled` with `INVALID_ARGUMENT` and exit code 2. Use either flag on its own.
 - Each CLI command shares one discovery session and one deadline across all Git requests. Set `--timeout` in milliseconds (default 30,000). If the deadline expires, the CLI reports `TIMEOUT`. JSON errors preserve the Git error code and HTTP status when available.
 - The CLI matches `HEAD` and full ref names such as `refs/heads/master` exactly. It skips ref listing for full object IDs that match the remote’s object format.
@@ -58,7 +60,8 @@
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/kjanat/git-remote-refs/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/kjanat/git-remote-refs/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/kjanat/git-remote-refs/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/kjanat/git-remote-refs/compare/v0.2.0...v0.3.0
