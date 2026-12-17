@@ -9,5 +9,16 @@
 			"separateMajorMinor": false,
 			"minimumGroupSize": 2
 		}
+	],
+	"customManagers": [
+		{
+			"customType": "regex",
+			"description": "Update package versions pinned in npx commands in the docs",
+			"managerFilePatterns": ["/^docs/.+\\.md$/"],
+			"matchStrings": [
+				"npx [^\\n]*--package=(?<depName>(?:@[^/\\s]+/)?[^@\\s]+)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+			],
+			"datasourceTemplate": "npm"
+		}
 	]
 }
