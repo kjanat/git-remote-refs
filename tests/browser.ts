@@ -7,9 +7,7 @@ import { join, resolve } from 'node:path';
 
 const directory = process.cwd();
 const installed = join(directory, 'node_modules/git-remote-refs/dist');
-const { chromium } = createRequire(join(directory, 'tools/package.json'))(
-	'playwright',
-);
+const { chromium } = createRequire(import.meta.url)('playwright-core');
 
 const requested: string[] = [];
 const server = createServer(async (request, response) => {

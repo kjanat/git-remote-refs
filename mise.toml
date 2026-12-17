@@ -69,6 +69,10 @@ run     = [
 ]
 depends = ["build", "component:build"]
 
+[tasks."browser:image"]
+description = "Build the Chromium probe and print its Docker image ID"
+run         = "docker build --quiet --file tests/browser.Dockerfile tests"
+
 [tasks."cargo:build"]
 vars = { cargo_locked = "{% if env.CI | default(value='false') == 'true' %} --locked{% endif %}" }
 env  = { RUSTFLAGS = "{{vars.rustflags}}" }

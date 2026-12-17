@@ -31,22 +31,28 @@ jobs:
       - uses: kjanat/mise-action@v6
         with: { cache: true }
 
+      - name: Build the Chromium probe
+        id: browser
+        background: true
+        run: |
+          image=$(mise run -q browser:image)
+          echo "image=${image}" >> "${GITHUB_OUTPUT}"
+
       - name: Install the Rust toolchain
         run: rustup toolchain install
 
       - name: Build
         run: |
           npm ci --ignore-scripts
-          version=$(npm view playwright version)
-          echo "PLAYWRIGHT_DOCKER_VERSION=$version" >> "$GITHUB_ENV"
-          docker pull "mcr.microsoft.com/playwright:v${version}-noble" &
-          pull_pid=$!
           mise run build ::: component:build
           mise run go:generate
           git diff --exit-code
-          wait "$pull_pid"
+
+      - wait: browser
 
       - name: Test
+        env:
+          BROWSER_IMAGE: ${{ steps.browser.outputs.image }}
         run: mise run test
 
       - name: Package

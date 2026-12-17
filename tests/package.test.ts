@@ -556,8 +556,7 @@ export { reference };
 			},
 		);
 	});
-	// Keep the unpinned test tools outside the packed consumer's dependencies.
-	const version = process.env.PLAYWRIGHT_DOCKER_VERSION;
+	// Keep Wrangler outside the packed consumer's dependencies.
 	const tools = join(directory, 'tools');
 	await mkdir(tools);
 	await writeFile(
@@ -573,7 +572,6 @@ export { reference };
 			'--no-package-lock',
 			'--no-audit',
 			'--no-fund',
-			version ? `playwright@${version}` : 'playwright',
 			'wrangler',
 		],
 		{
@@ -582,46 +580,26 @@ export { reference };
 		},
 	);
 	await t.test('browser loads the packed dist directory', () => {
-		const script = join(root, 'tests/browser.ts');
-		if (version) {
-			verifyProbe(
-				execFileSync(
-					'docker',
-					[
-						'run',
-						'--rm',
-						'--init',
-						'--network=none',
-						'--shm-size=1g',
-						'-v',
-						`${directory}:/consumer:ro`,
-						'-w',
-						'/consumer',
-						'-v',
-						`${script}:/browser.mts:ro`,
-						`mcr.microsoft.com/playwright:v${version}-noble`,
-						'node',
-						'/browser.mts',
-					],
-					{ encoding: 'utf8' },
-				),
-			);
-		} else {
+		const image = process.env.BROWSER_IMAGE || execFileSync('mise', ['run', '-q', 'browser:image'], {
+			cwd: root,
+			encoding: 'utf8',
+		}).trim();
+		verifyProbe(
 			execFileSync(
-				'npm',
-				['exec', '--no', '--', 'playwright', 'install', 'chromium'],
-				{
-					cwd: tools,
-					stdio: 'inherit',
-				},
-			);
-			verifyProbe(
-				execFileSync(process.execPath, [script], {
-					cwd: directory,
-					encoding: 'utf8',
-				}),
-			);
-		}
+				'docker',
+				[
+					'run',
+					'--rm',
+					'--init',
+					'--network=none',
+					'--shm-size=1g',
+					'-v',
+					`${directory}:/consumer:ro`,
+					image,
+				],
+				{ encoding: 'utf8' },
+			),
+		);
 	});
 	for (const explicitInitialization of [false, true]) {
 		await t.test(
