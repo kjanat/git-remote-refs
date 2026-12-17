@@ -48,5 +48,8 @@ export const resolveObject = client.resolveObject;
 /** Fetch and verify a full object ID using protocol v2 with shallow fetch support. */
 export const getObject = client.getObject;
 
-/** Follow annotated tags from a full object ID. The chain includes the final target and allows up to 16 objects. */
+/** Follow annotated tags from a full object ID. The chain includes the final target and allows up to 16 objects.
+ * One call keeps at most 100,000 fetched objects and 256 MiB of their payloads, whatever maxResponseBytes allows.
+ * Past either limit it rejects with code limit-exceeded.
+ */
 export const peel = client.peel;

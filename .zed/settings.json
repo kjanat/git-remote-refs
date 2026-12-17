@@ -8,7 +8,7 @@
 {
 	"formatter": [
 		{
-			"external": { "command": "mise", "arguments": ["exec", "-q", "--", "kprint", "fmt", "--stdin", "{buffer_path}"] }
+			"external": { "command": "mise", "arguments": ["exec", "-q", "--", "kfmt", "--stdin", "{buffer_path}"] }
 		}
 	],
 	"prettier": { "allowed": false },

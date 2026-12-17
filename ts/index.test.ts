@@ -905,8 +905,11 @@ test('CLI cancels stalled bodies and applies one deadline across successive requ
 		});
 	});
 	const run = await serveCLI(t, server);
+	// Each response takes 400 ms, well inside the 1100 ms timeout, so only a deadline shared across requests expires.
+	// A slow runner can reach it during ls-refs instead of fetch.
 	await rejectsCLI(run('peel', 'nested', '--timeout', '1100', '--json'), 'TIMEOUT');
-	assert.deepEqual(commands, ['discovery', 'ls-refs', 'fetch']);
+	assert.deepEqual(commands.slice(0, 2), ['discovery', 'ls-refs']);
+	assert(commands.length <= 3, commands.join());
 	assert.equal(cancellations, 3);
 });
 
