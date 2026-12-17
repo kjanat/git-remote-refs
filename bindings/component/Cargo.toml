@@ -16,9 +16,9 @@ name = "component"
 path = "../../tests/git/component.rs"
 
 [dependencies]
-git-remote-refs         = { path = "../.." }
-git-remote-refs-session = { path = "../session" }
-wit-bindgen             = { version = "0.64.0", default-features = false, features = ["macros", "realloc"] }
+git-remote-refs.workspace         = true
+git-remote-refs-session.workspace = true
+wit-bindgen.workspace             = true
 
 [dev-dependencies]
-wasmtime = { version = "51.0.0", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
+wasmtime.workspace = true

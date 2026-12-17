@@ -12,10 +12,10 @@ publish     = false
 crate-type = ["cdylib"]
 
 [dependencies]
-git-remote-refs         = { path = "../.." }
-git-remote-refs-session = { path = "../session" }
-js-sys                  = "=0.3.107"
-serde                   = { version = "1", features = ["derive"] }
-serde_bytes             = "0.11"
-tsify                   = { version = "0.5.8", default-features = false, features = ["js"] }
-wasm-bindgen            = "=0.2.130"
+git-remote-refs.workspace         = true
+git-remote-refs-session.workspace = true
+js-sys.workspace                  = true
+serde.workspace                   = true
+serde_bytes.workspace             = true
+tsify.workspace                   = true
+wasm-bindgen.workspace            = true

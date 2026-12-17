@@ -6,4 +6,4 @@ license = { workspace = true }
 publish = false
 
 [dependencies]
-git-remote-refs = { path = "../.." }
+git-remote-refs.workspace = true
