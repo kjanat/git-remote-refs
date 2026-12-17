@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
+import { chromium } from 'playwright-core';
 
 const directory = process.cwd();
 const installed = join(directory, 'node_modules/git-remote-refs/dist');
-const { chromium } = createRequire(import.meta.url)('playwright-core');
 
 const requested: string[] = [];
 const server = createServer(async (request, response) => {
@@ -49,7 +48,9 @@ try {
 		const page = await browser.newPage();
 		await page.goto(`http://127.0.0.1:${address.port}/`);
 		await page.waitForFunction(() => document.body.textContent !== '');
-		process.stdout.write(await page.locator('body').innerText());
+		const result = await page.locator('body').textContent();
+		assert.ok(result, 'The browser probe returned no text');
+		process.stdout.write(result);
 		assert.equal(
 			requested.filter((path) => path === '/wasm/git_remote_refs_wasm_bg.wasm')
 				.length,
