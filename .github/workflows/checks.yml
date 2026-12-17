@@ -34,9 +34,7 @@ jobs:
       - name: Build the Chromium probe
         id: browser
         background: true
-        run: |
-          image=$(mise run -q browser:image)
-          echo "image=${image}" >> "${GITHUB_OUTPUT}"
+        run: mise run browser:image
 
       - name: Install the Rust toolchain
         run: rustup toolchain install
