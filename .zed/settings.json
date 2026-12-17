@@ -13,6 +13,12 @@
 	],
 	"prettier": { "allowed": false },
 	"lsp": {
+		"gopls": {
+			"binary": {
+				"path": "mise",
+				"arguments": ["exec", "-q", "--", "gopls"]
+			}
+		},
 		"typescript": {
 			"binary": {
 				"path": "node",
