@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Validate the complete ref listing in Rust before filtering it, so refs a server returns outside the requested prefixes no longer reach the results. Both Wasm bindings clear the previous listing when a refresh fails.
+- Share one discovery session and a 30-second deadline across the CLI's requests. JSON errors keep the Git error code and HTTP status, and conflicting selectors are rejected.
+- Reuse verified objects when `peel` follows nested tags. Each call keeps up to 100,000 objects and 256 MiB of payload.
+
 ## [0.4.0] - 2026-12-15
 
 - Build the npm package with tsdown and TSRS. For direct browser hosting, serve the contents of `dist/` together.
