@@ -2,7 +2,8 @@
 
 ## [Unreleased]
 
-- Both Wasm bindings reject overlapping v2 listings and stale replies. Failed rediscovery clears previous refs and capabilities.
+- Both Wasm bindings reject overlapping v2 listings and stale replies. Custom hosts must finish each listing before retrying. If the transport fails, call `accept-list` (`acceptList` in JavaScript) with status `0` and an empty body.
+- Failed rediscovery now clears previous refs and capabilities in both Wasm bindings.
 - Reject empty ref names in protocol v2 replies even when a prefix filter would hide them.
 - JavaScript callers can retry `init()` after repairing a failed native Wasm import without restarting the process.
 
