@@ -1,5 +1,12 @@
-use crate::{Error, ObjectId, Ref, RefList, check_ref_name};
-use alloc::{format, string::String, vec, vec::Vec};
+use crate::Error;
+use crate::ObjectId;
+use crate::Ref;
+use crate::RefList;
+use crate::check_ref_name;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Resolution {
@@ -18,6 +25,7 @@ pub enum Resolution {
     },
 }
 
+/// Expands a name in Git lookup order, including when the input starts with `refs/`.
 pub fn candidates(name: &str) -> Vec<String> {
     vec![
         name.into(),
@@ -29,6 +37,8 @@ pub fn candidates(name: &str) -> Vec<String> {
     ]
 }
 
+/// Resolves a full object ID or checks Git’s candidate names in order.
+/// Returns [`Resolution::Incomplete`] when the listing lacks coverage. Use [`RefList::get`] for an exact match.
 pub fn resolve(list: &RefList, name: &str) -> Result<Resolution, Error> {
     let oid = ObjectId::from_hex(name.as_bytes()).filter(|oid| oid.format() == list.format);
     if oid.is_none() {
@@ -112,6 +122,22 @@ mod tests {
         );
         assert_eq!(resolve(&refs, "nope"), Ok(Resolution::NotFound));
         assert_eq!(resolve(&refs, "a..b"), Err(Error::InvalidRefName));
+    }
+
+    #[test]
+    fn exact_lookup_checks_only_the_requested_name() {
+        let name = "refs/heads/main";
+        let tag = "refs/tags/refs/heads/main";
+        let refs = list(&[tag]);
+        assert_eq!(refs.get(name), None);
+        assert_eq!(
+            resolve(&refs, name),
+            Ok(Resolution::Ref {
+                name: tag.into(),
+                target: refs.get(tag).unwrap().clone(),
+                others: vec![],
+            })
+        );
     }
 
     #[test]

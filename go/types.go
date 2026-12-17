@@ -104,15 +104,29 @@ type Blob struct {
 	Data []byte
 }
 
+// ObjectID returns the full hexadecimal ID of this commit.
 func (c *Commit) ObjectID() string { return c.OID }
-func (t *Tree) ObjectID() string   { return t.OID }
-func (b *Blob) ObjectID() string   { return b.OID }
-func (t *Tag) ObjectID() string    { return t.OID }
 
+// ObjectID returns the full hexadecimal ID of this tree.
+func (t *Tree) ObjectID() string { return t.OID }
+
+// ObjectID returns the full hexadecimal ID of this blob.
+func (b *Blob) ObjectID() string { return b.OID }
+
+// ObjectID returns the full hexadecimal ID of this tag.
+func (t *Tag) ObjectID() string { return t.OID }
+
+// Kind returns KindCommit.
 func (*Commit) Kind() Kind { return KindCommit }
-func (*Tree) Kind() Kind   { return KindTree }
-func (*Blob) Kind() Kind   { return KindBlob }
-func (*Tag) Kind() Kind    { return KindTag }
+
+// Kind returns KindTree.
+func (*Tree) Kind() Kind { return KindTree }
+
+// Kind returns KindBlob.
+func (*Blob) Kind() Kind { return KindBlob }
+
+// Kind returns KindTag.
+func (*Tag) Kind() Kind { return KindTag }
 
 // ResolvedObject contains the resolution and its object, if the name was found.
 // For a ref pointing to an annotated tag, Object is the tag itself.
@@ -152,6 +166,7 @@ type Error struct {
 	Detail string
 }
 
+// Error formats the code with the available detail or HTTP status.
 func (e *Error) Error() string {
 	switch {
 	case e.Detail != "":

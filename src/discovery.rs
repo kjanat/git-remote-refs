@@ -1,10 +1,17 @@
-use crate::{
-    Error, ObjectFormat, RefList, Response,
-    http::{self, ADVERTISEMENT},
-    pkt::{Packet, Reader, Writer, text},
-    refs::parse_v0,
-};
-use alloc::{collections::BTreeMap, format, string::String};
+use crate::Error;
+use crate::ObjectFormat;
+use crate::RefList;
+use crate::Response;
+use crate::http::ADVERTISEMENT;
+use crate::http::{self};
+use crate::pkt::Packet;
+use crate::pkt::Reader;
+use crate::pkt::Writer;
+use crate::pkt::text;
+use crate::refs::parse_v0;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::String;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Discovery {
@@ -19,14 +26,17 @@ pub struct Capabilities {
 }
 
 impl Capabilities {
+    /// Returns the hash format used for object IDs in this repository.
     pub const fn object_format(&self) -> ObjectFormat {
         self.format
     }
 
+    /// Returns the advertised value. A flag has value `Some(None)`, and an absent key returns `None`.
     pub fn get(&self, key: &str) -> Option<Option<&str>> {
         self.entries.get(key).map(Option::as_deref)
     }
 
+    /// Checks whether the server lists this feature for the given command.
     pub fn supports(&self, command: &str, feature: &str) -> bool {
         matches!(self.get(command), Some(Some(features)) if features.split(' ').any(|name| name == feature))
     }
@@ -39,10 +49,12 @@ impl Capabilities {
     }
 }
 
+/// Validates the HTTP discovery response and reads legacy refs or protocol v2 capabilities.
 pub fn parse_discovery(response: &Response) -> Result<Discovery, Error> {
     parse_body(http::body(response, ADVERTISEMENT)?)
 }
 
+/// Parses a saved legacy advertisement body. A v2 response contains capabilities and returns an error.
 pub fn parse_advertisement(body: &[u8]) -> Result<RefList, Error> {
     match parse_body(body)? {
         Discovery::V0(list) => Ok(list),

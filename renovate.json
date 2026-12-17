@@ -1,14 +1,9 @@
 {
 	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
-	"extends": [
-		"github>kjanat/kjanat//configs/renovate/nice"
-	],
+	"extends": ["github>kjanat/kjanat//configs/renovate/nice"],
 	"packageRules": [
 		{
-			"matchPackageNames": [
-				"github.com/kjanat/wacogo",
-				"kjanat/wacogo"
-			],
+			"matchPackageNames": ["github.com/kjanat/wacogo", "kjanat/wacogo"],
 			"groupName": "wacogo runtime and WIT generator",
 			"groupSlug": "wacogo",
 			"separateMajorMinor": false,

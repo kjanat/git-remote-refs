@@ -16,11 +16,7 @@
 				{
 					"path": "Cargo.toml",
 					"format": "toml",
-					"key": [
-						"workspace",
-						"package",
-						"version"
-					]
+					"key": ["workspace", "package", "version"]
 				},
 				{
 					"path": "Cargo.lock",
@@ -30,9 +26,7 @@
 				{
 					"path": "package.json",
 					"format": "json",
-					"key": [
-						"version"
-					]
+					"key": ["version"]
 				},
 				{
 					"path": "package-lock.json",
@@ -40,10 +34,7 @@
 					"pattern": "^[ \\t]*\"name\": \"git-remote-refs\",\\r?\\n[ \\t]*\"version\": \"(?<version>[^\"\\r\\n]+)\""
 				}
 			],
-			"mustPublish": [
-				"pkg:cargo/git-remote-refs",
-				"pkg:npm/git-remote-refs"
-			],
+			"mustPublish": ["pkg:cargo/git-remote-refs", "pkg:npm/git-remote-refs"],
 			"prepare": {
 				"strategy": "managed",
 				"workflow": {
@@ -54,9 +45,7 @@
 				"publishWhen": "approved-in-beepboop",
 				"workflow": {
 					"file": "release.yml",
-					"publications": [
-						"pkg:cargo/git-remote-refs"
-					],
+					"publications": ["pkg:cargo/git-remote-refs"],
 					"outputs": [
 						{
 							"id": "packages",
@@ -69,15 +58,11 @@
 				"npm": {
 					"file": "release.yml",
 					"mode": "dispatch",
-					"needs": [
-						"release"
-					],
+					"needs": ["release"],
 					"inputs": {
 						"release_operation": "npm"
 					},
-					"publications": [
-						"pkg:npm/git-remote-refs"
-					],
+					"publications": ["pkg:npm/git-remote-refs"],
 					"artifactInputs": [
 						{
 							"operation": "release",
@@ -88,15 +73,11 @@
 				"github-release": {
 					"file": "release.yml",
 					"mode": "dispatch",
-					"needs": [
-						"npm"
-					],
+					"needs": ["npm"],
 					"inputs": {
 						"release_operation": "github-release"
 					},
-					"publications": [
-						"github-release:kjanat/git-remote-refs"
-					],
+					"publications": ["github-release:kjanat/git-remote-refs"],
 					"refs": {
 						"phase": "version",
 						"prefix": "v",
@@ -112,10 +93,5 @@
 			}
 		}
 	},
-	"managers": [
-		"cargo",
-		"go",
-		"npm",
-		"workflow"
-	]
+	"managers": ["cargo", "go", "npm", "workflow"]
 }

@@ -1,9 +1,17 @@
-use crate::{Error, Kind, ObjectFormat, ObjectId, object::object_id, oid::Hasher};
-use alloc::{boxed::Box, collections::BTreeMap, vec, vec::Vec};
-use miniz_oxide::inflate::{
-    TINFLStatus,
-    core::{DecompressorOxide, decompress, inflate_flags},
-};
+use crate::Error;
+use crate::Kind;
+use crate::ObjectFormat;
+use crate::ObjectId;
+use crate::object::object_id;
+use crate::oid::Hasher;
+use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
+use alloc::vec;
+use alloc::vec::Vec;
+use miniz_oxide::inflate::TINFLStatus;
+use miniz_oxide::inflate::core::DecompressorOxide;
+use miniz_oxide::inflate::core::decompress;
+use miniz_oxide::inflate::core::inflate_flags;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {

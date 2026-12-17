@@ -1,16 +1,11 @@
 {
 	"compilerOptions": {
 		"target": "es2023",
-		"lib": [
-			"esnext",
-			"dom"
-		],
+		"lib": ["esnext", "dom"],
 		"module": "nodenext",
 		"moduleResolution": "nodenext",
 		"allowImportingTsExtensions": true,
-		"types": [
-			"node"
-		],
+		"types": ["node"],
 		"strict": true,
 		"noUncheckedIndexedAccess": true,
 		"exactOptionalPropertyTypes": true,
@@ -22,8 +17,5 @@
 		"noEmit": true,
 		"skipLibCheck": false
 	},
-	"include": [
-		"*.ts",
-		"tests/**/*.ts"
-	]
+	"include": ["ts/**/*.ts", "tests/**/*.ts"]
 }

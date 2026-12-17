@@ -1,4 +1,4 @@
-/target
-/wasm
+target/
+/ts/wasm/
 /node_modules
 /dist

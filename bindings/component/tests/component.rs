@@ -1,12 +1,24 @@
-use exports::kjanat::git_remote_refs::git::{
-    Blob, Error, Fetched, GitObject, GitRef, Method, ObjectFormat, ObjectKind, ObjectMatch,
-    RefList, RefMatch, Request, Resolution, Response,
-};
-use std::{path::Path, sync::OnceLock};
-use wasmtime::{
-    Engine, Store,
-    component::{Component, Linker, ResourceAny},
-};
+use exports::kjanat::git_remote_refs::git::Blob;
+use exports::kjanat::git_remote_refs::git::Error;
+use exports::kjanat::git_remote_refs::git::Fetched;
+use exports::kjanat::git_remote_refs::git::GitObject;
+use exports::kjanat::git_remote_refs::git::GitRef;
+use exports::kjanat::git_remote_refs::git::Method;
+use exports::kjanat::git_remote_refs::git::ObjectFormat;
+use exports::kjanat::git_remote_refs::git::ObjectKind;
+use exports::kjanat::git_remote_refs::git::ObjectMatch;
+use exports::kjanat::git_remote_refs::git::RefList;
+use exports::kjanat::git_remote_refs::git::RefMatch;
+use exports::kjanat::git_remote_refs::git::Request;
+use exports::kjanat::git_remote_refs::git::Resolution;
+use exports::kjanat::git_remote_refs::git::Response;
+use std::path::Path;
+use std::sync::OnceLock;
+use wasmtime::Engine;
+use wasmtime::Store;
+use wasmtime::component::Component;
+use wasmtime::component::Linker;
+use wasmtime::component::ResourceAny;
 
 #[path = "../../../tests/support/mod.rs"]
 mod support;
@@ -294,6 +306,62 @@ fn lists_refs_over_protocol_v2() {
     let unborn = host.list(empty, &[], true);
     assert!(unborn.refs.is_empty());
     assert_eq!(unborn.unborn, [("HEAD".into(), "refs/heads/main".into())]);
+}
+
+#[test]
+fn invalidates_listings_on_new_requests_and_rediscovery() {
+    let mut host = Host::new();
+    let remote = host.discover("sha1", true);
+    let tags = host.list(remote, &["refs/tags/"], true);
+    assert!(get(&tags.refs, "refs/tags/annotated").is_some());
+
+    let assert_unavailable = |host: &mut Host| {
+        assert!(matches!(host.refs(remote), Err(Error::Protocol(_))));
+        assert!(matches!(
+            host.resolve(remote, "refs/tags/annotated"),
+            Err(Error::Protocol(_))
+        ));
+    };
+    let branches = vec!["refs/heads/".into()];
+    let request = host.list_request(remote, &branches).unwrap().unwrap();
+    assert_unavailable(&mut host);
+    let mut malformed = send(&request, true);
+    malformed.body.pop();
+    assert!(matches!(
+        host.accept_list(remote, &malformed),
+        Err(Error::Protocol(_))
+    ));
+    assert_unavailable(&mut host);
+
+    let heads = host.list(remote, &["refs/heads/"], true);
+    assert_eq!(heads.prefixes, Some(branches.clone()));
+    assert!(get(&heads.refs, "refs/heads/main").is_some());
+    assert!(get(&heads.refs, "refs/tags/annotated").is_none());
+
+    let discovery = host.discovery_request(remote);
+    host.accept_discovery(remote, &send(&discovery, true))
+        .unwrap();
+    assert_unavailable(&mut host);
+    let stale = host.list_request(remote, &branches).unwrap().unwrap();
+    host.accept_discovery(remote, &send(&discovery, true))
+        .unwrap();
+    assert!(matches!(
+        host.accept_list(remote, &send(&stale, true)),
+        Err(Error::Protocol(_))
+    ));
+    assert_unavailable(&mut host);
+    let all = host.list(remote, &[], true);
+    assert_eq!(all.prefixes, None);
+    assert!(matches!(
+        host.resolve(remote, "main"),
+        Ok(Resolution::FoundRef(_))
+    ));
+
+    host.accept_discovery(remote, &send(&discovery, false))
+        .unwrap();
+    assert_unavailable(&mut host);
+    assert_eq!(host.list_request(remote, &branches), Ok(None));
+    assert_eq!(host.refs(remote), Ok(heads));
 }
 
 #[test]

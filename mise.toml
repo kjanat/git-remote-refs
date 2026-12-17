@@ -31,7 +31,7 @@ idiomatic_version_file_enable_tools = ["go", "rust", "node", "bun"]
 [vars]
 target    = "wasm32-unknown-unknown"
 profile   = "release"
-outdir    = "wasm"
+outdir    = "ts/wasm"
 component = "go/git-remote-refs.wasm"
 rustflags = '''
 {%- set home = get_env(name="HOME", default="") -%}
@@ -50,7 +50,7 @@ npm.auto = true
 fmt           = { run = "kfmt", alias = ["f", "format"] }
 golint.run    = "golangci-lint run ./go/..."
 gotest.run    = "go test -race ./go/..."
-jstest.run    = "node --test index.test.ts"
+jstest.run    = "node --test ts/index.test.ts"
 packagetest   = { run = "node --test tests/package.test.ts", depends = "build" }
 jstypes.run   = "npm exec --no -- tsrs -p tsconfig.json"
 rstest.run    = "cargo nextest run{{vars.cargo_locked}} --workspace"
@@ -79,7 +79,7 @@ depends = "cargo:build"
 hide    = true
 
 [tasks.build]
-run     = "npm exec --no -- tsdown"
+run     = "npm exec --no -- tsdown --config ts/tsdown.config.ts"
 depends = "wasm-bindgen:build"
 
 [tasks."component:build"]
@@ -108,48 +108,4 @@ if [[ "$(yq --input-format toml --output-format yaml '.workspace.package.version
 fi
 cargo update --workspace
 npm version "$version" --no-git-tag-version --allow-same-version --ignore-scripts
-'''
-
-[tasks.release]
-description = "Tag a version whose commit passed CI and push the tags"
-usage       = '''
-arg "<version>" help="Version in the manifests, without the v"
-arg "[summary]" help="Summary line for the tag message"
-'''
-run         = '''
-#!/usr/bin/env bash
-set -euo pipefail
-version="$usage_version"
-summary="${usage_summary:-}"
-tag="v$version"
-fail() {
-  echo "error: $1" >&2
-  exit 1
-}
-status() {
-  curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' --user-agent "git-remote-refs release" "$1"
-}
-[[ "$(git branch --show-current)" == master ]] || fail "check out master first"
-git diff --quiet && git diff --cached --quiet || fail "commit or stash your changes first"
-git fetch --quiet origin master
-sha="$(git rev-parse HEAD)"
-[[ "$sha" == "$(git rev-parse origin/master)" ]] || fail "master differs from origin/master"
-cargo="$(yq --input-format toml --output-format yaml '.workspace.package.version' Cargo.toml)"
-npm="$(jq --raw-output .version package.json)"
-[[ "$cargo" == "$version" && "$npm" == "$version" ]] || fail "Cargo.toml has $cargo and package.json has $npm, run mise run version $version and commit it"
-for name in "$tag" "go/$tag"; do
-  ! git show-ref --quiet --verify "refs/tags/$name" || fail "$name exists locally"
-done
-[[ -z "$(git ls-remote origin "refs/tags/$tag" "refs/tags/go/$tag" "refs/pending/go/$tag")" ]] || fail "$tag or go/$tag exists on origin"
-repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
-passed="$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$sha&status=success" --jq .total_count)"
-(( passed > 0 )) || fail "CI has not passed on $sha"
-[[ "$(status "https://crates.io/api/v1/crates/git-remote-refs/$version")" == 404 ]] || fail "crates.io already has git-remote-refs $version"
-[[ "$(status "https://registry.npmjs.org/git-remote-refs/$version")" == 404 ]] || fail "npm already has git-remote-refs $version"
-message=("$tag")
-[[ -z "$summary" ]] || message+=("$summary")
-git tag --sign "$tag" --file <(printf '%s\n\n' "${message[@]}")
-git tag --sign "go/$tag" --file <(printf '%s\n\n' "${message[@]}")
-git verify-tag "$tag" "go/$tag"
-git push --atomic origin "refs/tags/$tag" "refs/tags/go/$tag:refs/pending/go/$tag"
 '''

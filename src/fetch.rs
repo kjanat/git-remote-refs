@@ -1,12 +1,26 @@
-use crate::{
-    Capabilities, Error, Limits, Object, ObjectId, Remote, Request, Response,
-    http::{self, RESULT},
-    pack,
-    pkt::{Packet, Reader, Writer, text},
-};
-use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
+use crate::Capabilities;
+use crate::Error;
+use crate::Limits;
+use crate::Object;
+use crate::ObjectId;
+use crate::Remote;
+use crate::Request;
+use crate::Response;
+use crate::http::RESULT;
+use crate::http::{self};
+use crate::pack;
+use crate::pkt::Packet;
+use crate::pkt::Reader;
+use crate::pkt::Writer;
+use crate::pkt::text;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 impl Remote {
+    /// Builds a depth-one v2 request for one or more IDs in the remote’s format.
+    /// The server must advertise shallow fetch support. When available, the request uses the `tree:0` filter.
     pub fn fetch_request(
         &self,
         capabilities: &Capabilities,
@@ -103,6 +117,9 @@ pub struct Fetched {
     pub objects: BTreeMap<ObjectId, Object>,
 }
 
+/// Verifies and decodes the pack under the supplied limits.
+/// Returns requested objects in input order and all decoded objects by ID.
+/// The call fails if the pack omits a requested object.
 pub fn parse_fetch(
     capabilities: &Capabilities,
     response: &Response,

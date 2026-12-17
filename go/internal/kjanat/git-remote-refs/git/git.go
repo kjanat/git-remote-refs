@@ -19,8 +19,11 @@ const InterfaceName = "kjanat:git-remote-refs/git"
 // Resource-typed parameters and results appear as *<R>Handle values that can
 // be passed across component boundaries.
 type Git interface {
+	// Lists the ref names Git checks for this input in lookup order.
 	Candidates(ctx context.Context, name string) (ResultListStringError, error)
+	// Reads a saved legacy advertisement body without contacting a remote.
 	ParseAdvertisement(ctx context.Context, body []uint8) (ResultRefListError, error)
+	// Creates a remote for an HTTP or HTTPS repository.
 	NewRemote(ctx context.Context, url string) (ResultRemoteError, error)
 }
 
@@ -28,14 +31,23 @@ type Git interface {
 // satisfying Remote can be wrapped with NewRemoteHandle to
 // produce a handle that crosses component boundaries.
 type Remote interface {
+	// Accepts the discovery response and discards completed and pending listings.
 	AcceptDiscovery(ctx context.Context, response Response) (Result_Error, error)
+	// Verifies the pack and returns requested objects in input order alongside all decoded objects.
 	AcceptFetch(ctx context.Context, response Response, oids []string) (ResultFetchedError, error)
+	// Consumes a pending v2 response. Start a new request to retry a failed listing.
 	AcceptList(ctx context.Context, response Response) (Result_Error, error)
+	// Returns the original legacy listing, or none for protocol v2.
 	Advertisement(ctx context.Context) (ResultOptionRefListError, error)
+	// Builds the initial request for capabilities or legacy refs.
 	DiscoveryRequest(ctx context.Context) (Request, error)
+	// Builds a shallow v2 request for the supplied full object IDs.
 	FetchRequest(ctx context.Context, oids []string) (ResultRequestError, error)
+	// Selects names matching any prefix, or all names for an empty list. Legacy results are ready immediately. Send the returned request for v2.
 	ListRequest(ctx context.Context, prefixes []string) (ResultOptionRequestError, error)
+	// Returns the current listing once it has completed successfully.
 	Refs(ctx context.Context) (ResultRefListError, error)
+	// Checks Git candidates against the current listing and reports gaps in coverage.
 	Resolve(ctx context.Context, name string) (ResultResolutionError, error)
 }
 

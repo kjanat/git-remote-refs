@@ -1,14 +1,23 @@
 import { defineConfig } from 'tsdown';
 
 export default defineConfig({
-	entry: ['index.ts', 'native.ts', 'workerd.ts', 'source-phase-wasm.ts', 'cli.ts'],
+	entry: [
+		'index.ts',
+		'native.ts',
+		'workerd.ts',
+		'source-phase-wasm.ts',
+		'cli.ts',
+	],
 	clean: true,
+	outDir: '../dist',
 	copy: ['wasm'],
 	unbundle: true,
 	fixedExtension: false,
 	platform: 'neutral',
 	target: 'esnext',
-	deps: { neverBundle: [/^\.\/wasm\//, /^node:/, 'git-remote-refs/package.json'] },
+	deps: {
+		neverBundle: [/^\.\/wasm\//, /^node:/, 'git-remote-refs/package.json'],
+	},
 	dts: {
 		entry: ['index.ts', 'native.ts', 'workerd.ts'],
 		generator: 'tsrs',

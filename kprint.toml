@@ -2,5 +2,7 @@
 
 extends = "https://github.com/kjanat/kjanat/raw/refs/heads/master/configs/dprint.remote.json"
 
-[exec]
-playWithFire = ["rustfmt"]
+[[exec.commands]]
+command      = "rustfmt +nightly"
+exts         = ["rs"]
+# setupCommand = "rustup toolchain install nightly --no-self-update --profile minimal --component rustfmt"

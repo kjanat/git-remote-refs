@@ -22,6 +22,7 @@ pub enum Error {
 }
 
 impl Error {
+    /// Returns the machine-readable category shared by the language bindings.
     pub const fn code(&self) -> &'static str {
         match self {
             Self::InvalidUrl => "invalid-url",
@@ -42,6 +43,7 @@ impl Error {
         }
     }
 
+    /// Returns the HTTP status for a failed HTTP response, or `None` for other errors.
     pub const fn status(&self) -> Option<u16> {
         match self {
             Self::AuthRequired(status) | Self::Http(status) => Some(*status),

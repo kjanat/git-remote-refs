@@ -1,8 +1,22 @@
-use git_remote_refs::{
-    Capabilities, Discovery, Error, Fetched, Kind, Limits, Object, ObjectFormat, ObjectId, RefList,
-    Remote, Request, Resolution, Response, candidates, parse_discovery, parse_fetch, parse_ls_refs,
-    resolve,
-};
+use git_remote_refs::Capabilities;
+use git_remote_refs::Discovery;
+use git_remote_refs::Error;
+use git_remote_refs::Fetched;
+use git_remote_refs::Kind;
+use git_remote_refs::Limits;
+use git_remote_refs::Object;
+use git_remote_refs::ObjectFormat;
+use git_remote_refs::ObjectId;
+use git_remote_refs::RefList;
+use git_remote_refs::Remote;
+use git_remote_refs::Request;
+use git_remote_refs::Resolution;
+use git_remote_refs::Response;
+use git_remote_refs::candidates;
+use git_remote_refs::parse_discovery;
+use git_remote_refs::parse_fetch;
+use git_remote_refs::parse_ls_refs;
+use git_remote_refs::resolve;
 use std::collections::BTreeMap;
 use support::Reply;
 

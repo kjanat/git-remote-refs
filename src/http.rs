@@ -1,5 +1,7 @@
 use crate::Error;
-use alloc::{string::String, vec, vec::Vec};
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 
 pub(crate) const ADVERTISEMENT: &str = "application/x-git-upload-pack-advertisement";
 pub(crate) const REQUEST: &str = "application/x-git-upload-pack-request";
@@ -12,6 +14,7 @@ pub enum Method {
 }
 
 impl Method {
+    /// Returns the uppercase HTTP method for the transport to send.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Get => "GET",
@@ -41,6 +44,7 @@ pub struct Remote {
 }
 
 impl Remote {
+    /// Creates a remote from an HTTP or HTTPS repository URL without a query or fragment.
     pub fn new(url: &str) -> Result<Self, Error> {
         let rest = strip_scheme(url, "https://")
             .or_else(|| strip_scheme(url, "http://"))
@@ -54,10 +58,12 @@ impl Remote {
         })
     }
 
+    /// Returns the repository URL with trailing slashes removed.
     pub fn url(&self) -> &str {
         &self.url
     }
 
+    /// Builds the initial GET request for refs and capabilities. Pass the reply to [`crate::parse_discovery`].
     pub fn discovery_request(&self) -> Request {
         Request {
             method: Method::Get,

@@ -11,10 +11,15 @@ The [crate](https://docs.rs/git-remote-refs) uses `no_std` with `alloc`. It buil
 The example takes a `send` function so you can use your own HTTP client. Forward the request method, URL, headers and body. Return the status, optional content type and raw response bytes, including the status for HTTP errors.
 
 ```rust
-use git_remote_refs::{
-    Discovery, Remote, Request, Resolution, Response, candidates, parse_discovery, parse_ls_refs,
-    resolve,
-};
+use git_remote_refs::Discovery;
+use git_remote_refs::Remote;
+use git_remote_refs::Request;
+use git_remote_refs::Resolution;
+use git_remote_refs::Response;
+use git_remote_refs::candidates;
+use git_remote_refs::parse_discovery;
+use git_remote_refs::parse_ls_refs;
+use git_remote_refs::resolve;
 
 type Reply = (u16, Option<String>, Vec<u8>);
 
