@@ -161,7 +161,7 @@ jobs:
     name: Publish the GitHub release
     needs: source
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions: { actions: read, contents: read, id-token: write }
     steps:
       - uses: kjanat/beepboop/actions/begin@v1
@@ -171,16 +171,15 @@ jobs:
           stream: git-remote-refs
           operation: github-release
 
-      - uses: kjanat/beepboop/actions/token@v1
-        id: token
-        with:
-          execution-id: ${{ steps.beepboop.outputs.execution-id }}
-          permission-contents: write
-
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.source.outputs.ref }}
           persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          package-manager-cache: false
 
       - uses: actions/download-artifact@v8
         with:
@@ -189,6 +188,18 @@ jobs:
           github-token: ${{ github.token }}
           path: packages
           merge-multiple: true
+
+      - name: Verify the public npm download and signed provenance
+        timeout-minutes: 10
+        env:
+          ${{ insert }}: ${{ needs.source.outputs }}
+        run: .github/scripts/verify-npm.sh
+
+      - uses: kjanat/beepboop/actions/token@v1
+        id: token
+        with:
+          execution-id: ${{ steps.beepboop.outputs.execution-id }}
+          permission-contents: write
 
       - uses: kjanat/beepboop/actions/publish-refs@v1
         env:
