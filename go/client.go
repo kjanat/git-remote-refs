@@ -93,7 +93,7 @@ func (c *Client) ListRefs(ctx context.Context, repository string, prefixes ...st
 	return withRepository(ctx, c, repository, func(s *Session) (*RefList, error) { return s.ListRefs(prefixes...) })
 }
 
-// GetRef looks up an exact name such as HEAD or refs/heads/main. The boolean is false for missing or unborn refs.
+// GetRef looks up an exact name such as HEAD or refs/heads/master. The boolean is false for missing or unborn refs.
 func (c *Client) GetRef(ctx context.Context, repository, name string) (Ref, bool, error) {
 	list, err := c.ListRefs(ctx, repository, name)
 	if err != nil {

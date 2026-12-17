@@ -32,7 +32,7 @@ export const init = client.init;
 /** List refs and unborn names matching any supplied prefix. Omit prefixes to list all advertised names. */
 export const listRefs = client.listRefs;
 
-/** Look up an exact name such as HEAD or refs/heads/main. Missing and unborn refs return undefined. */
+/** Look up an exact name such as HEAD or refs/heads/master. Missing and unborn refs return undefined. */
 export const getRef = client.getRef;
 
 /** Resolve a full object ID or check Git's candidate names in order.
