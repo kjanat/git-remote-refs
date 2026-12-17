@@ -34,9 +34,7 @@ jobs:
       - name: Build the Chromium probe
         id: browser
         background: true
-        run: |
-          image=$(mise run -q browser:image)
-          echo "image=${image}" >> "${GITHUB_OUTPUT}"
+        run: mise run browser:image
 
       - name: Install the Rust toolchain
         run: rustup toolchain install
@@ -48,21 +46,36 @@ jobs:
           mise run go:generate
           git diff --exit-code
 
+      - name: Pack npm consumer archive
+        id: npm
+        env:
+          packages: &pkgs "${{ runner.temp }}/packages"
+          query: '.[] | "archive=\($dir)/\(.filename)\nintegrity=\(.integrity)"'
+        run: |
+          mkdir -p "${packages}" &&
+          npm pack --json --ignore-scripts --pack-destination "${packages}" |
+            jq -er --arg dir "${packages}" "${query}" >>"${GITHUB_OUTPUT}"
+
       - wait: browser
 
       - name: Test
         env:
           BROWSER_IMAGE: ${{ steps.browser.outputs.image }}
+          NPM_TEST_ARCHIVE: ${{ steps.npm.outputs.archive }}
+          NPM_TEST_INTEGRITY: ${{ steps.npm.outputs.integrity }}
         run: mise run test
 
       - name: Package
-        env: { packages: &pkgs "${{ runner.temp }}/packages" }
+        env: { packages: *pkgs }
         run: |
-          mkdir -p "${packages}"
           cargo package --locked --package git-remote-refs
           cp target/package/git-remote-refs-*.crate "${packages}/"
-          npm pack --ignore-scripts --pack-destination "${packages}"
           cp go/git-remote-refs.wasm "${packages}/git-remote-refs.component.wasm"
+
+      - name: Verify the tested npm archive before upload
+        env: { "${{ insert }}": "${{ steps.npm.outputs }}" }
+        run: test "sha512-$(openssl dgst -sha512 -binary "${archive}" | openssl base64 -A)"
+          = "${integrity}"
 
       - id: packages
         uses: actions/upload-artifact@v7

@@ -20,10 +20,10 @@ use exports::kjanat::git_remote_refs::git::Tag;
 use exports::kjanat::git_remote_refs::git::Tree;
 use exports::kjanat::git_remote_refs::git::TreeEntry;
 use git_remote_refs as git;
-use git_remote_refs::Capabilities;
 use git_remote_refs::Discovery;
 use git_remote_refs::Limits;
 use git_remote_refs::ObjectId;
+use git_remote_refs_session::State;
 use std::cell::RefCell;
 
 wit_bindgen::generate!({ world: "git-remote-refs" });
@@ -231,30 +231,6 @@ fn object_ids(oids: &[String]) -> Result<Vec<ObjectId>, Error> {
         .collect()
 }
 
-fn not_ready() -> Error {
-    git::Error::Protocol("discovery has not completed").into()
-}
-
-#[derive(Default)]
-struct State {
-    discovery: Option<Discovery>,
-    list: Option<git::RefList>,
-    pending_prefixes: Option<Vec<String>>,
-}
-
-impl State {
-    fn capabilities(&self) -> Result<&Capabilities, Error> {
-        match self.discovery.as_ref().ok_or_else(not_ready)? {
-            Discovery::V2(capabilities) => Ok(capabilities),
-            Discovery::V0(_) => Err(git::Error::UnsupportedFeature("Git protocol v2").into()),
-        }
-    }
-
-    fn list(&self) -> Result<&git::RefList, Error> {
-        self.list.as_ref().ok_or_else(not_ready)
-    }
-}
-
 struct Remote {
     remote: git::Remote,
     state: RefCell<State>,
@@ -273,54 +249,29 @@ impl GuestRemote for Remote {
     }
 
     fn accept_discovery(&self, reply: Response) -> Result<(), Error> {
-        let discovery = git::parse_discovery(&response(&reply))?;
-        *self.state.borrow_mut() = State {
-            discovery: Some(discovery),
-            ..State::default()
-        };
+        self.state
+            .borrow_mut()
+            .accept_discovery(&response(&reply))?;
         Ok(())
     }
 
     fn advertisement(&self) -> Result<Option<RefList>, Error> {
-        match self
-            .state
-            .borrow()
-            .discovery
-            .as_ref()
-            .ok_or_else(not_ready)?
-        {
+        match self.state.borrow().discovery()? {
             Discovery::V0(list) => Ok(Some(list.into())),
             Discovery::V2(_) => Ok(None),
         }
     }
 
     fn list_request(&self, prefixes: Vec<String>) -> Result<Option<Request>, Error> {
-        let mut state = self.state.borrow_mut();
-        let borrowed: Vec<&str> = prefixes.iter().map(String::as_str).collect();
-        match state.discovery.as_ref().ok_or_else(not_ready)? {
-            Discovery::V0(list) => {
-                let list = list.clone().restrict(&borrowed)?;
-                state.list = Some(list);
-                Ok(None)
-            }
-            Discovery::V2(capabilities) => {
-                let pending = self.remote.ls_refs_request(capabilities, &borrowed)?;
-                state.list = None;
-                state.pending_prefixes = Some(prefixes);
-                Ok(Some(pending.into()))
-            }
-        }
+        Ok(self
+            .state
+            .borrow_mut()
+            .list_request(&self.remote, prefixes)?
+            .map(Into::into))
     }
 
     fn accept_list(&self, reply: Response) -> Result<(), Error> {
-        let mut state = self.state.borrow_mut();
-        let pending_prefixes = state.pending_prefixes.take();
-        let capabilities = state.capabilities()?;
-        let prefixes =
-            pending_prefixes.ok_or(git::Error::Protocol("no ref listing request is pending"))?;
-        let prefixes: Vec<&str> = prefixes.iter().map(String::as_str).collect();
-        let list = git::parse_ls_refs(capabilities, &response(&reply), &prefixes)?;
-        state.list = Some(list);
+        self.state.borrow_mut().accept_list(&response(&reply))?;
         Ok(())
     }
 

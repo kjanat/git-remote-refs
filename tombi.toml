@@ -1,0 +1,10 @@
+#:schema tombi://www.schemastore.org/tombi.json
+#:tombi toml-version = "v1.1.0"
+
+extends      = ["https://raw.githubusercontent.com/kjanat/kjanat/HEAD/configs/tombi.toml"]
+toml-version = "v1.0.0"
+
+[files]
+include              = ["**/*.toml", "**/.*.toml"]
+exclude              = ["**/fixtures", "**/.cache/**/*.toml"]
+respect-ignore-files = true

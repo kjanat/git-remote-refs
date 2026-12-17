@@ -71,7 +71,15 @@ depends = ["build", "component:build"]
 
 [tasks."browser:image"]
 description = "Build the Chromium probe and print its Docker image ID"
-run         = "docker build --quiet --file tests/browser.Dockerfile tests"
+run         = '''
+#!/usr/bin/env bash
+set -euo pipefail
+image=$(docker build --quiet --file tests/browser.Dockerfile tests)
+{% if get_env(name="GITHUB_ACTIONS", default="") in ["true", "1"] %}
+echo "image=${image}" | tee -a "${GITHUB_OUTPUT}" >&2
+{% endif %}
+echo "${image}"
+'''
 
 [tasks."cargo:build"]
 vars = { cargo_locked = "{% if env.CI | default(value='false') == 'true' %} --locked{% endif %}" }

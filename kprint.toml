@@ -2,6 +2,9 @@
 
 extends = "https://github.com/kjanat/kjanat/raw/refs/heads/master/configs/dprint.remote.json"
 
+[toml]
+configFile = "tombi.toml"
+
 [[exec.commands]]
 command = "rustfmt +nightly"
 exts    = ["rs"]

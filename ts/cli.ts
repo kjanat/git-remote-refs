@@ -32,7 +32,7 @@ function repository(value: string) {
 }
 
 const timeout = flag.number().int().min(1).max(2_147_483_647).default(30_000)
-	.describe('Total time limit in milliseconds for all Git requests');
+	.describe('Shared HTTP timeout in milliseconds, including response bodies. Cannot interrupt synchronous Wasm work.');
 
 async function runRemote<T>(milliseconds: number, work: (signal: AbortSignal) => Promise<T>) {
 	const signal = AbortSignal.timeout(milliseconds);

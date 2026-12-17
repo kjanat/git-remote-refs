@@ -161,7 +161,7 @@ jobs:
     name: Publish the GitHub release
     needs: source
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions: { actions: read, contents: read, id-token: write }
     steps:
       - uses: kjanat/beepboop/actions/begin@v1
@@ -171,16 +171,15 @@ jobs:
           stream: git-remote-refs
           operation: github-release
 
-      - uses: kjanat/beepboop/actions/token@v1
-        id: token
-        with:
-          execution-id: ${{ steps.beepboop.outputs.execution-id }}
-          permission-contents: write
-
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.source.outputs.ref }}
           persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          package-manager-cache: false
 
       - uses: actions/download-artifact@v8
         with:
@@ -189,6 +188,67 @@ jobs:
           github-token: ${{ github.token }}
           path: packages
           merge-multiple: true
+
+      # Keep verification inline so releases can resume from older source commits.
+      - name: Verify the public npm download and signed provenance
+        timeout-minutes: 10
+        env:
+          ${{ insert }}: ${{ needs.source.outputs }}
+        run: |
+          : "${version:?The release version is required}"
+          name=git-remote-refs
+          spec="${name}@${version}"
+          archive="${PWD}/packages/${name}-${version}.tgz"
+          digest=$(sha512sum "${archive}" | cut -d ' ' -f 1)
+          integrity="sha512-$(openssl dgst -sha512 -binary "${archive}" | openssl base64 -A)"
+          work=$(mktemp -d)
+          trap 'rm -rf -- "${work}"' EXIT
+          cd "${work}" || exit 1
+
+          # A fresh, unauthenticated consumer must be able to fetch this exact release.
+          export npm_config_registry=https://registry.npmjs.org/
+          export npm_config_userconfig=/dev/null
+          export npm_config_cache="${work}/cache"
+          export npm_config_fetch_retries=0
+          export npm_config_fetch_timeout=30000
+          export npm_config_prefer_online=true
+          echo '{"private":true}' >package.json
+
+          for attempt in {1..30}; do
+            if ((attempt > 1)); then
+              echo "Waiting for npm to serve ${spec} with signed provenance (attempt ${attempt}/30)"
+              sleep 15
+            fi
+            npm install --ignore-scripts --omit=optional --no-audit --no-fund --save-exact "${spec}" || continue
+            if ! jq -e --arg name "${name}" --arg integrity "${integrity}" '.packages["node_modules/" + $name].integrity == $integrity' package-lock.json >/dev/null; then
+              echo "::error::The public ${spec} tarball differs from the tested archive"
+              exit 1
+            fi
+
+            npm audit signatures --json --include-attestations >audit.json || {
+              jq '.error // {invalid, missing}' audit.json >&2
+              if jq -e '.invalid | length > 0' audit.json >/dev/null; then exit 1; fi
+              continue
+            }
+            if jq -e --arg spec "${spec}" --arg digest "${digest}" '
+              .verified[] | select("\(.name)@\(.version)" == $spec)
+              | .attestationBundles[] | select(.predicateType == "https://slsa.dev/provenance/v1")
+              | .bundle.dsseEnvelope.payload | @base64d | fromjson
+              | .subject[] | select(.name == "pkg:npm/" + $spec and .digest.sha512 == $digest)
+            ' audit.json >/dev/null; then
+              echo "Verified ${spec} against the tested archive and signed npm provenance"
+              exit 0
+            fi
+          done
+
+          echo "::error::Timed out waiting for a verified public download of ${spec}"
+          exit 1
+
+      - uses: kjanat/beepboop/actions/token@v1
+        id: token
+        with:
+          execution-id: ${{ steps.beepboop.outputs.execution-id }}
+          permission-contents: write
 
       - uses: kjanat/beepboop/actions/publish-refs@v1
         env:

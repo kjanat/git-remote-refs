@@ -20,7 +20,6 @@ use wasmtime::component::Component;
 use wasmtime::component::Linker;
 use wasmtime::component::ResourceAny;
 
-#[path = "../../../tests/support/mod.rs"]
 mod support;
 
 wasmtime::component::bindgen!({
@@ -306,6 +305,76 @@ fn lists_refs_over_protocol_v2() {
     let unborn = host.list(empty, &[], true);
     assert!(unborn.refs.is_empty());
     assert_eq!(unborn.unborn, [("HEAD".into(), "refs/heads/main".into())]);
+}
+
+#[test]
+fn serializes_listings_across_discovery_attempts() {
+    let mut host = Host::new();
+    for (first, next) in [("refs/tags/", "refs/heads/"), ("refs/heads/", "refs/tags/")] {
+        let remote = host.discover("sha1", true);
+        let request = host.list_request(remote, &[first.into()]).unwrap().unwrap();
+        assert!(matches!(
+            host.list_request(remote, &[next.into()]),
+            Err(Error::Protocol(_))
+        ));
+        host.accept_list(remote, &send(&request, true)).unwrap();
+        assert_eq!(
+            host.refs(remote).unwrap().prefixes,
+            Some(vec![first.into()])
+        );
+        let request = host.list_request(remote, &[first.into()]).unwrap().unwrap();
+        let discovery = host.discovery_request(remote);
+        host.accept_discovery(remote, &send(&discovery, true))
+            .unwrap();
+        assert!(matches!(
+            host.list_request(remote, &[next.into()]),
+            Err(Error::Protocol(_))
+        ));
+        assert!(matches!(
+            host.accept_list(remote, &send(&request, true)),
+            Err(Error::Protocol(_))
+        ));
+        assert!(host.refs(remote).is_err());
+        assert_eq!(
+            host.list(remote, &[next], true).prefixes,
+            Some(vec![next.into()])
+        );
+    }
+}
+
+#[test]
+fn failed_discovery_invalidates_the_session() {
+    let mut host = Host::new();
+    for status in [503, 200] {
+        for pending in [false, true] {
+            let remote = host.discover("sha1", true);
+            host.list(remote, &[], true);
+            let stale = pending.then(|| host.list_request(remote, &[]).unwrap().unwrap());
+            let discovery = host.discovery_request(remote);
+            let mut failed = send(&discovery, true);
+            failed.status = status;
+            if status == 200 {
+                failed.body = vec![0];
+            }
+            assert!(host.accept_discovery(remote, &failed).is_err());
+            assert!(host.refs(remote).is_err());
+            assert!(host.resolve(remote, "main").is_err());
+            assert!(host.advertisement(remote).is_err());
+            assert!(host.list_request(remote, &[]).is_err());
+            assert!(matches!(
+                host.fetch_request(remote, &["1".repeat(40)]),
+                Err(Error::Protocol(_))
+            ));
+            if let Some(request) = stale {
+                assert!(host.accept_list(remote, &send(&request, true)).is_err());
+            }
+            for v2 in [false, true] {
+                host.accept_discovery(remote, &send(&discovery, v2))
+                    .unwrap();
+                assert!(get(&host.list(remote, &[], v2).refs, "refs/heads/main").is_some());
+            }
+        }
+    }
 }
 
 #[test]

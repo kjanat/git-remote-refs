@@ -1,0 +1,9 @@
+[package]
+name    = "git-remote-refs-session"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+publish = false
+
+[dependencies]
+git-remote-refs.workspace = true

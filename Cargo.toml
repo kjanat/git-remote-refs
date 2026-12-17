@@ -10,17 +10,21 @@ repository    = { workspace = true }
 license       = { workspace = true }
 keywords      = ["git", "git-protocol", "ls-remote", "smart-http", "wasm"]
 categories    = ["development-tools", "network-programming", "no-std", "parser-implementations", "wasm"]
-include       = ["/src/**", "/tests/**", "/Cargo.toml", "/LICENSE", "/README.md"]
+include       = ["/src/**", "/tests/git/backend.rs", "/tests/git/support.rs", "/tests/fixture.sh", "/Cargo.toml", "/LICENSE", "/README.md"]
 publish       = ["crates-io"]
 
+[[test]]
+name = "backend"
+path = "tests/git/backend.rs"
+
 [dependencies]
-miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
-sha1        = { version = "0.11.0", default-features = false }
-sha2        = { version = "0.11.1", default-features = false }
+miniz_oxide.workspace = true
+sha1.workspace        = true
+sha2.workspace        = true
 
 [workspace]
 resolver = "3"
-members  = [".", "bindings/component", "bindings/wasm"]
+members  = [".", "bindings/*"]
 
 [workspace.package]
 version    = "0.5.0"
@@ -29,6 +33,20 @@ edition    = "2024"
 readme     = "README.md"
 repository = "https://github.com/kjanat/git-remote-refs"
 license    = "MIT"
+
+[workspace.dependencies]
+git-remote-refs         = { path = "." }
+git-remote-refs-session = { path = "bindings/session" }
+js-sys                  = "=0.3.107"
+miniz_oxide             = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
+serde                   = { version = "1", features = ["derive"] }
+serde_bytes             = "0.11"
+sha1                    = { version = "0.11.0", default-features = false }
+sha2                    = { version = "0.11.1", default-features = false }
+tsify                   = { version = "0.5.8", default-features = false, features = ["js"] }
+wasm-bindgen            = "=0.2.130"
+wasmtime                = { version = "51.0.0", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
+wit-bindgen             = { version = "0.64.0", default-features = false, features = ["macros", "realloc"] }
 
 [profile.dev.package.cranelift-codegen]
 opt-level = 3

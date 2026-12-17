@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { access, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -205,6 +206,31 @@ async function installConsumer(
 	);
 }
 
+async function consumerArchive(temporary: string) {
+	let archive = process.env.NPM_TEST_ARCHIVE;
+	let integrity = process.env.NPM_TEST_INTEGRITY;
+	if (archive === undefined) {
+		const report: unknown = JSON.parse(execFileSync(
+			'npm',
+			['pack', '--json', '--ignore-scripts', '--pack-destination', temporary],
+			{ cwd: root, encoding: 'utf8' },
+		));
+		assert.ok(report && typeof report === 'object');
+		const entries: unknown[] = Object.values(report);
+		assert.equal(entries.length, 1);
+		const [entry] = entries;
+		assert.ok(entry && typeof entry === 'object');
+		assert.ok('filename' in entry && typeof entry.filename === 'string');
+		assert.ok('integrity' in entry && typeof entry.integrity === 'string');
+		archive = join(temporary, entry.filename);
+		integrity = entry.integrity;
+	}
+	const path = resolve(archive);
+	const digest = createHash('sha512').update(await readFile(path)).digest('base64');
+	assert.equal(`sha512-${digest}`, integrity, 'npm archive integrity mismatch');
+	return path;
+}
+
 test('packed public entry works in Node, Bun, Deno, browser and workerd', async (t) => {
 	const temporary = await mkdtemp(join(tmpdir(), 'git-remote-refs-package-'));
 	t.after(() => rm(temporary, { recursive: true, force: true }));
@@ -213,14 +239,7 @@ test('packed public entry works in Node, Bun, Deno, browser and workerd', async 
 		isAbsolute(fromRoot) || fromRoot.startsWith('..' + sep),
 		'Consumers must be outside the checkout',
 	);
-	execFileSync(
-		'npm',
-		['pack', '--ignore-scripts', '--pack-destination', temporary],
-		{ cwd: root, stdio: 'pipe' },
-	);
-	const archive = (await readdir(temporary)).find((name) => name.endsWith('.tgz'));
-	assert.ok(archive);
-	const tarball = join(temporary, archive);
+	const tarball = await consumerArchive(temporary);
 	const directory = join(temporary, 'with-optional');
 	const withoutOptional = join(temporary, 'without-optional');
 	await installConsumer(directory, tarball, '--include=optional');
@@ -423,7 +442,7 @@ console.log(JSON.stringify(await probe()));
 		},
 	);
 	await t.test(
-		'explicit bytes bypass a cached native module evaluation failure',
+		'init retries after a cached native module evaluation failure',
 		async () => {
 			await writeFile(
 				join(directory, 'cached-failure.mjs'),
@@ -440,8 +459,7 @@ try {
 } finally {
   await writeFile(file, original);
 }
-await assert.rejects(init(), /module evaluation failed/);
-await init({module_or_path: await readFile(new URL(import.meta.resolve('git-remote-refs/wasm')))});
+await init();
 console.log(JSON.stringify(await probe()));
 `,
 			);

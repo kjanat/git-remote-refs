@@ -91,6 +91,27 @@ function payloadBytes(object: GitObject): number {
 	}
 }
 
+export function peelCache(maxObjects = 100_000, maxBytes = 256 * 1024 * 1024) {
+	const objects = new Map<string, GitObject>();
+	let retained = 0;
+	return {
+		get: (oid: string) => objects.get(oid),
+		add(pack: ReadonlyMap<string, GitObject>) {
+			for (const [id, entry] of pack) {
+				if (objects.has(id)) continue;
+				const size = payloadBytes(entry);
+				if (objects.size >= maxObjects || size > maxBytes - retained) {
+					throw Object.assign(new Error('limit exceeded: retained tag objects'), {
+						code: 'limit-exceeded',
+					});
+				}
+				objects.set(id, entry);
+				retained += size;
+			}
+		},
+	};
+}
+
 export function createClient(
 	loadWasm: (input?: InitArgument) => Promise<InitOutput>,
 ) {
@@ -295,24 +316,13 @@ export function createClient(
 		exchange: Exchange,
 		oid: string,
 	): Promise<Peeled> {
-		const objects = new Map<string, GitObject>();
+		const objects = peelCache();
 		const chain: GitObject[] = [];
-		let retained = 0;
 		while (chain.length < MAX_TAG_CHAIN) {
 			let object = objects.get(oid);
 			if (!object) {
 				const pack = await fetchObjects(remote, exchange, [oid]);
-				for (const [id, entry] of pack.objects) {
-					if (objects.has(id)) continue;
-					retained += payloadBytes(entry);
-					if (objects.size >= 100_000 || retained > 256 * 1024 * 1024) {
-						throw Object.assign(
-							new Error('limit exceeded: retained tag objects'),
-							{ code: 'limit-exceeded' },
-						);
-					}
-					objects.set(id, entry);
-				}
+				objects.add(pack.objects);
 				object = pack.wanted[0];
 			}
 			chain.push(object);

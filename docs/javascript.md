@@ -34,7 +34,13 @@ Both `get` and `list` avoid packfiles. Add `--peeled` (`-p`) to prefer the adver
 
 Choose either `--names` or `--peeled`. The CLI exits with status 2 for a missing ref (`NOT_FOUND`) or conflicting or incomplete selectors (`INVALID_ARGUMENT`).
 
-Each command has a 30-second deadline for discovery, listing, response bodies and all object fetches combined. Set `--timeout` in milliseconds to change it, for example `--timeout 60000`. Timeouts (`TIMEOUT`), connection failures (`TRANSPORT_ERROR`) and Git failures exit with status 1. In `--json` mode, `error.code` retains Git error codes such as `auth-required` or `unsupported-feature`. HTTP errors include the numeric status in `error.details.status`.
+All HTTP exchanges in a command share one 30-second timeout, including reads of response bodies.
+Set `--timeout 60000` for one minute.
+The timer can cancel network I/O but cannot interrupt synchronous Wasm parsing or verification.
+
+Timeouts (`TIMEOUT`), connection failures (`TRANSPORT_ERROR`) and Git failures exit with status 1.
+In `--json` mode, `error.code` retains Git error codes such as `auth-required` or `unsupported-feature`.
+HTTP errors include the numeric status in `error.details.status`.
 
 For regular use, run `npm install --global git-remote-refs`, then `git-remote-refs get --help` or `git-remote-refs --completions zsh` (also supports `bash`, `fish` and `powershell`). Omit the shell name for automatic detection. DreamCLI is optional. Installing with `--omit=optional` keeps the library usable and disables the CLI.
 
@@ -60,9 +66,17 @@ For an exact match, pass the full name to `getRef`. For a short name, `resolve` 
 
 ## HTTP and errors
 
-Remote calls accept `{ fetch, signal, maxResponseBytes }` for a custom HTTP client, cancellation, and a per-response byte limit. Zero or an omitted limit selects 264 MiB. Errors carry a `code`, such as `not-found`, `auth-required` or `remote`, and HTTP failures carry a `status`. GitHub can return `401` for a missing repository.
+Each `peel` call reuses verified objects across fetches.
+It counts each object once and rejects with `limit-exceeded` above 100,000 objects or an estimated 256 MiB of retained payload.
+The estimate excludes temporary pack decoding buffers and JavaScript collection overhead.
 
-Names, emails and messages are decoded as UTF-8. Text that is not valid UTF-8 also comes with its original bytes in `nameBytes`, `emailBytes` or `messageBytes`.
+Remote calls accept `{ fetch, signal, maxResponseBytes }` for a custom HTTP client, cancellation, and a per-response byte limit.
+Zero or an omitted limit selects 264 MiB.
+Errors carry a `code`, such as `not-found`, `auth-required` or `remote`, and HTTP failures carry a `status`.
+GitHub can return `401` for a missing repository.
+
+Names, emails and messages are decoded as UTF-8.
+Text that is not valid UTF-8 also comes with its original bytes in `nameBytes`, `emailBytes` or `messageBytes`.
 
 ## Runtime setup
 
@@ -92,6 +106,10 @@ Loading the package assets and accessing the Git server are separate browser req
 
 The first remote operation starts WebAssembly initialization automatically. To supply your own module or bytes, call `init({ module_or_path: moduleOrBytes })` first. The synchronous `parseAdvertisement` helper requires `await init()` before use.
 
-Concurrent calls share one initialization promise per loaded package instance. While initialization is pending and after it succeeds, `init()` returns that same promise and ignores later inputs. If initialization fails, all waiting calls receive the same error. You can then retry with corrected bytes or a compiled module.
+Concurrent calls share one initialization promise per loaded package instance.
+While initialization is pending and after it succeeds, `init()` returns that same promise and ignores later inputs.
+If initialization fails, all waiting calls receive the same error.
+You can then retry with corrected bytes or a compiled module.
 
-Node.js and Deno manage their own native module caches. A missing file may load after you restore it, but a module that threw during evaluation can keep failing in the same process. In that case, pass valid bytes or a compiled module to `init` to bypass the native import, or restart the process after repairing the installation.
+If a native module import fails, repair the installation and call `init()` again.
+The retry loads the Wasm file directly.

@@ -79,7 +79,9 @@ Both registries use GitHub Actions OIDC from `release.yml` through the
    with the commit you reviewed.
 4. **Verify publication.** The promotion builds and tests the packages once,
    records the GitHub Actions artifact in Beepboop, and publishes the crate.
-   After npm publishes, Beepboop's `publish-refs` action pushes both signed
+   The GitHub release job waits up to 10 minutes for a clean install from
+   public npm. It checks the tarball against the tested archive and verifies
+   npm signatures and signed provenance. Only then does Beepboop push both signed
    tags from the approved commit. GitHub uses `vX.Y.Z` for the release, and
    Go uses `go/vX.Y.Z` for the module in `go/`. The `refs/pending/go/` refs
    belong to the previous workflow. The release operation then attaches the

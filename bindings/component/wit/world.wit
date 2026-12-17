@@ -145,13 +145,13 @@ interface git {
         constructor(url: string) -> result<remote, error>;
         /// Builds the initial request for capabilities or legacy refs.
         discovery-request: func() -> request;
-        /// Accepts the discovery response and discards completed and pending listings.
+        /// Clears previous refs and capabilities even on failure. Outstanding listing replies become stale.
         accept-discovery: func(response: response) -> result<_, error>;
         /// Returns the original legacy listing, or none for protocol v2.
         advertisement: func() -> result<option<ref-list>, error>;
         /// Selects names matching any prefix, or all names for an empty list. Legacy results are ready immediately. Send the returned request for v2.
         list-request: func(prefixes: list<string>) -> result<option<request>, error>;
-        /// Consumes a pending v2 response. Start a new request to retry a failed listing.
+        /// Finish each v2 request once before starting another. Report transport failure with status zero and an empty body.
         accept-list: func(response: response) -> result<_, error>;
         /// Returns the current listing once it has completed successfully.
         refs: func() -> result<ref-list, error>;

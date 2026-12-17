@@ -141,7 +141,9 @@ func (s *Session) ListRefs(prefixes ...string) (*RefList, error) {
 	if request.IsSome {
 		response, err := s.exchange(request.Value)
 		if err != nil {
-			return nil, err
+			// A transport failure completes the pending listing without an HTTP reply.
+			_, finishErr := s.remote.AcceptList(context.WithoutCancel(s.ctx), git.Response{})
+			return nil, errors.Join(err, finishErr)
 		}
 		accepted, err := s.remote.AcceptList(s.ctx, response)
 		if err != nil {
