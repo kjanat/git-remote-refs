@@ -20,8 +20,8 @@
 		"url": "https://github.com/sponsors/kjanat"
 	},
 	"license": "MIT",
-	"type": "module",
 	"sideEffects": false,
+	"type": "module",
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
@@ -52,13 +52,13 @@
 		"tsdown": "0.23.10",
 		"tsrs": "7.1.0-rc.5"
 	},
+	"optionalDependencies": {
+		"@kjanat/dreamcli": "^5.9.0"
+	},
 	"devEngines": {
 		"packageManager": {
 			"name": "npm",
 			"onFail": "ignore"
 		}
-	},
-	"optionalDependencies": {
-		"@kjanat/dreamcli": "^5.9.0"
 	}
 }

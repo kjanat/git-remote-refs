@@ -12,8 +12,8 @@ The example takes a `send` function so you can use your own HTTP client. Forward
 
 ```rust
 use git_remote_refs::{
-    Discovery, Remote, Request, Resolution, Response, candidates, parse_discovery,
-    parse_ls_refs, resolve,
+    Discovery, Remote, Request, Resolution, Response, candidates, parse_discovery, parse_ls_refs,
+    resolve,
 };
 
 type Reply = (u16, Option<String>, Vec<u8>);
