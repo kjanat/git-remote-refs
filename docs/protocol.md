@@ -29,7 +29,7 @@ For a short name like `v2`, the resolver checks these candidates in order.
 
 If a tag and branch share a name, the tag wins and the other match is reported. Revision expressions such as `v2^{}` are invalid ref names.
 
-Rust’s `resolve`, JavaScript’s `resolve` and `resolveObject`, and Go’s `Resolve` and `ResolveObject` also expand fully qualified inputs. For example, if `refs/heads/main` is absent, resolving it can select `refs/tags/refs/heads/main`. An exact lookup for `refs/heads/main` returns no match in that case.
+Rust’s `resolve`, JavaScript’s `resolve` and `resolveObject`, and Go’s `Resolve` and `ResolveObject` also expand fully qualified inputs. For example, if `refs/heads/master` is absent, resolving it can select `refs/tags/refs/heads/master`. An exact lookup for `refs/heads/master` returns no match in that case.
 
 A full hexadecimal ID in the repository’s object format (SHA-1 or SHA-256) resolves as an object ID. An ID in a different format goes through ref lookup. Resolving an ID alone does not establish that the server can supply the object.
 

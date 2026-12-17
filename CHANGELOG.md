@@ -2,9 +2,12 @@
 
 ## [Unreleased]
 
-- Validate the complete ref listing in Rust before filtering it, so refs a server returns outside the requested prefixes no longer reach the results. Both Wasm bindings clear the previous listing when a refresh fails.
-- Share one discovery session and a 30-second deadline across the CLI's requests. JSON errors keep the Git error code and HTTP status, and conflicting selectors are rejected.
-- Reuse verified objects when `peel` follows nested tags. Each call keeps up to 100,000 objects and 256 MiB of payload.
+- The CLI now rejects `list --names --peeled` with `INVALID_ARGUMENT` and exit code 2. Use either flag on its own.
+- Each CLI command shares one discovery session and one deadline across all Git requests. Set `--timeout` in milliseconds (default 30,000). If the deadline expires, the CLI reports `TIMEOUT`. JSON errors preserve the Git error code and HTTP status when available.
+- The CLI matches `HEAD` and full ref names such as `refs/heads/master` exactly. It skips ref listing for full object IDs that match the remote’s object format.
+- Git protocol v2 listings now validate the entire response before filtering out refs outside the requested prefixes. Repeated calls to `RefList::restrict` keep only the refs covered by every filter.
+- Both Wasm bindings clear the previous listing after successful rediscovery and when a new v2 listing starts. If the new listing fails, callers can no longer read stale refs.
+- JavaScript `peel` reuses verified objects across fetches when following nested tags. Each call can retain up to 100,000 objects and 256 MiB of payload. Exceeding either limit raises `limit-exceeded`.
 
 ## [0.4.0] - 2026-12-15
 
