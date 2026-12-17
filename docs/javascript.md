@@ -26,11 +26,15 @@ npx git-remote-refs ls https://github.com/kjanat/actionlint.git --branches
 npx git-remote-refs peel kjanat/actionlint v1.17.1 --json
 ```
 
-- **`get <repo> [name]`** prints one ID, defaulting to `HEAD`. Short names follow Git’s lookup order. Use `--branch` (`-b`) or `--tag` (`-t`) with a short name to disambiguate. A missing ref exits with status 2. A full object ID passes through without checking that the object exists.
+- **`get <repo> [name]`** prints one ID, defaulting to `HEAD`. The CLI looks up `HEAD` and names beginning with `refs/` exactly. Short names follow Git’s lookup order. Use `--branch` (`-b`) or `--tag` (`-t`) with a short name to disambiguate. A full object ID passes through without checking that the object exists.
 - **`list <repo> [prefix]`** (alias `ls`) prints tab-separated IDs and full names. Unborn refs show `unborn` in the ID column. Filter by literal prefix or use `--tags` (`-t`) and `--branches` (`-b`) to match within those namespaces. `--names` (`-n`) drops IDs and strips the namespace when exactly one is selected.
-- **`peel <repo> <name>`** downloads and verifies objects until it reaches a non-tag object, then prints its ID. With `--json` it returns the ordered chain of object kinds and IDs.
+- **`peel <repo> <name>`** downloads and verifies objects until it reaches a non-tag object, then prints its ID. It requires Git protocol v2 with `fetch` and `shallow` support. A full ID matching the remote’s object format skips the listing. With `--json` it returns the ordered chain of object kinds and IDs.
 
 Both `get` and `list` avoid packfiles. Add `--peeled` (`-p`) to prefer the advertised target, falling back to the original ID. With `--json`, `id` is the selected value, `oid` is the original ID and `peeled` is present when advertised.
+
+Choose either `--names` or `--peeled`. The CLI exits with status 2 for a missing ref (`NOT_FOUND`) or conflicting or incomplete selectors (`INVALID_ARGUMENT`).
+
+Each command has a 30-second deadline for discovery, listing, response bodies and all object fetches combined. Set `--timeout` in milliseconds to change it, for example `--timeout 60000`. Timeouts (`TIMEOUT`), connection failures (`TRANSPORT_ERROR`) and Git failures exit with status 1. In `--json` mode, `error.code` retains Git error codes such as `auth-required` or `unsupported-feature`. HTTP errors include the numeric status in `error.details.status`.
 
 For regular use, run `npm install --global git-remote-refs`, then `git-remote-refs get --help` or `git-remote-refs --completions zsh` (also supports `bash`, `fish` and `powershell`). Omit the shell name for automatic detection. DreamCLI is optional. Installing with `--omit=optional` keeps the library usable and disables the CLI.
 
@@ -71,12 +75,18 @@ The `git-remote-refs/wasm` subpath exports the raw WebAssembly file for direct i
 ```json
 {
   "rules": [
-    { "type": "CompiledWasm", "globs": ["git-remote-refs/wasm"], "fallthrough": true }
+    {
+      "type": "CompiledWasm",
+      "globs": ["git-remote-refs/wasm"],
+      "fallthrough": true
+    }
   ]
 }
 ```
 
 Browsers, including Chromium, use the default URL loader. Serve the contents of `dist/` together and import `index.js` from that directory.
+
+Loading the package assets and accessing the Git server are separate browser requests. For a cross-origin Git URL, the server must allow the page’s origin through CORS. It must handle preflight `OPTIONS` requests for the [discovery GET and upload-pack POST](../src/http.rs#L61-L82) and allow the `Git-Protocol` and `Content-Type` headers. If the remote lacks CORS support, run the Git client on a same-origin backend and return the result to the page.
 
 ### Initialization and retries
 

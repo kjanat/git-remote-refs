@@ -12,7 +12,9 @@ Look up branches and tags, follow annotated tags and fetch individual Git object
 Use the [Rust crate](https://github.com/kjanat/git-remote-refs/blob/master/docs/rust.md) to read a saved Git v0 `info/refs` response and find the target of an annotated tag offline.
 
 ```rust
-use git_remote_refs::{Error, ObjectId, parse_advertisement};
+use git_remote_refs::Error;
+use git_remote_refs::ObjectId;
+use git_remote_refs::parse_advertisement;
 
 fn release_target(body: &[u8]) -> Result<Option<ObjectId>, Error> {
     let refs = parse_advertisement(body)?;

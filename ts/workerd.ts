@@ -1,6 +1,7 @@
 import { createClient } from './client.ts';
 import initWasm from './wasm/git_remote_refs_wasm.js';
 import mod from './wasm/git_remote_refs_wasm_bg.wasm';
+
 export type {
 	Fetched,
 	GitObject,
@@ -21,6 +22,16 @@ export type {
 } from './client.ts';
 export { parseAdvertisement } from './client.ts';
 
-export const { init, listRefs, getRef, resolve, resolveObject, getObject, peel } = createClient(
-	input => initWasm(input ?? { module_or_path: mod }),
+export const {
+	init,
+	listRefs,
+	getRef,
+	resolve,
+	resolveObject,
+	getObject,
+	peel,
+} = createClient((input) =>
+	initWasm(
+		input ?? { module_or_path: mod },
+	)
 );

@@ -1,10 +1,11 @@
-use std::{
-    fs::{self, File},
-    io::Write,
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::OnceLock,
-};
+use std::fs::File;
+use std::fs::{self};
+use std::io::Write;
+use std::path::Path;
+use std::path::PathBuf;
+use std::process::Command;
+use std::process::Stdio;
+use std::sync::OnceLock;
 
 const SCRIPT: &str = include_str!("../fixture.sh");
 
@@ -17,12 +18,19 @@ pub fn root() -> &'static Path {
         let root = tmp.join("fixtures");
         let marker = root.join(".script");
         if fs::read_to_string(&marker).ok().as_deref() != Some(SCRIPT) {
-            let status = Command::new("bash")
-                .args(["-c", SCRIPT, "fixture.sh"])
-                .arg(&root)
-                .status()
+            let mut child = Command::new("bash")
+                .current_dir(tmp)
+                .args(["-s", "--", "fixtures"])
+                .stdin(Stdio::piped())
+                .spawn()
                 .unwrap();
-            assert!(status.success());
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(SCRIPT.as_bytes())
+                .unwrap();
+            assert!(child.wait().unwrap().success());
             fs::write(&marker, SCRIPT).unwrap();
         }
         root

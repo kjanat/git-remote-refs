@@ -4,17 +4,19 @@ Use the repository’s HTTP or HTTPS clone URL, such as `https://github.com/kjan
 
 ## Server requirements
 
-| Operation        | Protocol v0                                              | Protocol v2                                           |
-| ---------------- | -------------------------------------------------------- | ----------------------------------------------------- |
-| List refs        | Discovery returns the full advertisement in one request. | Discovery and one `ls-refs` request.                  |
-| Filter by prefix | The client filters the advertisement locally.            | The client can send multiple prefixes in one listing. |
-| Fetch objects    | Unavailable.                                             | Requires `fetch` with shallow support.                |
+| Operation        | Protocol v0                                              | Protocol v2                                                     |
+| ---------------- | -------------------------------------------------------- | --------------------------------------------------------------- |
+| List refs        | Discovery returns the full advertisement in one request. | Discovery and one `ls-refs` request.                            |
+| Filter by prefix | The client filters the advertisement locally.            | The client sends the prefixes and filters the response locally. |
+| Fetch objects    | Unavailable.                                             | Requires `fetch` with shallow support.                          |
 
-A prefix such as `refs/tags/v1` also matches `refs/tags/v10`. Check the full name in the returned list when you want an exact match.
+A prefix such as `refs/tags/v1` also matches `refs/tags/v10`. A v2 server can return refs outside the requested prefixes. The client includes refs and unborn refs that match any requested prefix. With no prefixes, the listing includes every ref the server advertises. [Git protocol v2 `ls-refs`](https://git-scm.com/docs/gitprotocol-v2#_ls_refs)
 
 Object requests use a depth of one. When the server supports filtering, the client requests `tree:0` to avoid downloading a commit’s entire file tree. Without that filter the server may send the whole snapshot. A pack can include more than the requested objects, including the targets of annotated tags.
 
 ## Name resolution
+
+Use the full ref name or `HEAD` with Rust’s `RefList::get`, JavaScript’s `getRef`, or Go’s `GetRef` to look up that exact name. The CLI uses exact lookup for `HEAD` and names beginning with `refs/`. The `--branch` and `--tag` flags add their respective namespace before lookup.
 
 For a short name like `v2`, the resolver checks these candidates in order.
 
@@ -25,7 +27,9 @@ For a short name like `v2`, the resolver checks these candidates in order.
 5. `refs/remotes/v2`
 6. `refs/remotes/v2/HEAD`
 
-If a tag and branch share a name, the tag wins and the other match is reported. Use a fully qualified name for an exact lookup. Revision expressions such as `v2^{}` are invalid ref names.
+If a tag and branch share a name, the tag wins and the other match is reported. Revision expressions such as `v2^{}` are invalid ref names.
+
+Rust’s `resolve`, JavaScript’s `resolve` and `resolveObject`, and Go’s `Resolve` and `ResolveObject` also expand fully qualified inputs. For example, if `refs/heads/main` is absent, resolving it can select `refs/tags/refs/heads/main`. An exact lookup for `refs/heads/main` returns no match in that case.
 
 A full hexadecimal ID in the repository’s object format (SHA-1 or SHA-256) resolves as an object ID. An ID in a different format goes through ref lookup. Resolving an ID alone does not establish that the server can supply the object.
 

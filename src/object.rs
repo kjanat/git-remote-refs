@@ -1,5 +1,9 @@
-use crate::{Error, ObjectFormat, ObjectId, oid::Hasher};
-use alloc::{format, vec::Vec};
+use crate::Error;
+use crate::ObjectFormat;
+use crate::ObjectId;
+use crate::oid::Hasher;
+use alloc::format;
+use alloc::vec::Vec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
@@ -10,6 +14,7 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Returns the lowercase type name used in a Git object header.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Commit => "commit",
@@ -19,6 +24,7 @@ impl Kind {
         }
     }
 
+    /// Parses a lowercase Git object type name, returning `None` for an unknown type.
     pub fn from_name(name: &[u8]) -> Option<Self> {
         match name {
             b"commit" => Some(Self::Commit),
@@ -83,6 +89,7 @@ pub enum Object {
 }
 
 impl Object {
+    /// Returns the Git type of this decoded object.
     pub const fn kind(&self) -> Kind {
         match self {
             Self::Commit(_) => Kind::Commit,
@@ -92,6 +99,8 @@ impl Object {
         }
     }
 
+    /// Decodes uncompressed object contents without the Git type and size header.
+    /// The repository format determines the width of embedded object IDs.
     pub fn parse(format: ObjectFormat, kind: Kind, data: &[u8]) -> Result<Self, Error> {
         Ok(match kind {
             Kind::Commit => Self::Commit(parse_commit(format, data)?),
@@ -102,6 +111,7 @@ impl Object {
     }
 }
 
+/// Hashes the Git type and size header followed by the uncompressed object contents.
 pub fn object_id(format: ObjectFormat, kind: Kind, data: &[u8]) -> ObjectId {
     let mut hasher = Hasher::new(format);
     hasher.update(format!("{} {}\0", kind.name(), data.len()).as_bytes());

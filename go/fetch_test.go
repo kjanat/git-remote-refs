@@ -181,7 +181,7 @@ func TestPeelManySharesSplitBudgetAcrossRounds(t *testing.T) {
 	// Four chains remain disjoint for three rounds. Each round needs three
 	// splits if the server only returns complete packs for singletons.
 	var ids []string
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		ids = append(ids, rev(t, "deep", fmt.Sprintf("t%d", i)))
 	}
 	incomplete := packfile(sha1Pack())

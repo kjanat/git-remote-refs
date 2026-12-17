@@ -88,10 +88,12 @@ func withRepository[T any](ctx context.Context, c *Client, repository string, wo
 	return result, nil
 }
 
+// ListRefs returns refs and unborn names matching any prefix. Omit prefixes to list all names.
 func (c *Client) ListRefs(ctx context.Context, repository string, prefixes ...string) (*RefList, error) {
 	return withRepository(ctx, c, repository, func(s *Session) (*RefList, error) { return s.ListRefs(prefixes...) })
 }
 
+// GetRef looks up an exact name such as HEAD or refs/heads/main. The boolean is false for missing or unborn refs.
 func (c *Client) GetRef(ctx context.Context, repository, name string) (Ref, bool, error) {
 	list, err := c.ListRefs(ctx, repository, name)
 	if err != nil {
@@ -101,6 +103,7 @@ func (c *Client) GetRef(ctx context.Context, repository, name string) (Ref, bool
 	return ref, ok, nil
 }
 
+// Resolve checks a full object ID or applies Git’s candidate order. Use GetRef for exact lookup.
 func (c *Client) Resolve(ctx context.Context, repository, name string) (Resolution, error) {
 	return withRepository(ctx, c, repository, func(s *Session) (Resolution, error) { return s.Resolve(name) })
 }
@@ -110,6 +113,7 @@ func (c *Client) ResolveObject(ctx context.Context, repository, name string) (*R
 	return withRepository(ctx, c, repository, func(s *Session) (*ResolvedObject, error) { return s.ResolveObject(name) })
 }
 
+// GetObject fetches and verifies one full object ID. An annotated tag returns the tag object itself.
 func (c *Client) GetObject(ctx context.Context, repository, oid string) (Object, error) {
 	return withRepository(ctx, c, repository, func(s *Session) (Object, error) { return s.GetObject(oid) })
 }
@@ -123,6 +127,7 @@ func (c *Client) GetObjects(ctx context.Context, repository string, oids ...stri
 	return withRepository(ctx, c, repository, func(s *Session) ([]Object, error) { return s.GetObjects(oids...) })
 }
 
+// Peel follows annotated tags from a full object ID and returns the chain including its final target.
 func (c *Client) Peel(ctx context.Context, repository, oid string) (*Peeled, error) {
 	return withRepository(ctx, c, repository, func(s *Session) (*Peeled, error) { return s.Peel(oid) })
 }
@@ -135,6 +140,7 @@ func (c *Client) PeelMany(ctx context.Context, repository string, oids ...string
 	return withRepository(ctx, c, repository, func(s *Session) ([]*Peeled, error) { return s.PeelMany(oids...) })
 }
 
+// ParseAdvertisement reads a saved legacy discovery response body without sending an HTTP request.
 func (c *Client) ParseAdvertisement(ctx context.Context, body []byte) (*RefList, error) {
 	var list *RefList
 	err := c.with(ctx, func(g git.Git) error {

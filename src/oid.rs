@@ -1,6 +1,7 @@
 use crate::Error;
 use alloc::string::String;
-use core::{fmt, str::FromStr};
+use core::fmt;
+use core::str::FromStr;
 use sha1::Digest;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -10,6 +11,7 @@ pub enum ObjectFormat {
 }
 
 impl ObjectFormat {
+    /// Returns the Git protocol spelling, `sha1` or `sha256`.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Sha1 => "sha1",
@@ -17,6 +19,7 @@ impl ObjectFormat {
         }
     }
 
+    /// Returns the length of a binary object ID in bytes.
     pub const fn raw_len(self) -> usize {
         match self {
             Self::Sha1 => 20,
@@ -24,10 +27,12 @@ impl ObjectFormat {
         }
     }
 
+    /// Returns the number of hexadecimal digits in a full object ID.
     pub const fn hex_len(self) -> usize {
         self.raw_len() * 2
     }
 
+    /// Recognizes the lowercase Git protocol names `sha1` and `sha256`.
     pub fn from_name(name: &[u8]) -> Option<Self> {
         match name {
             b"sha1" => Some(Self::Sha1),
@@ -80,6 +85,7 @@ pub struct ObjectId {
 }
 
 impl ObjectId {
+    /// Reads a binary object ID if its byte length matches the supplied format.
     pub fn from_raw(format: ObjectFormat, raw: &[u8]) -> Option<Self> {
         if raw.len() != format.raw_len() {
             return None;
@@ -89,6 +95,7 @@ impl ObjectId {
         Some(Self { format, bytes })
     }
 
+    /// Parses a full 40- or 64-digit hexadecimal ID, accepting either case.
     pub fn from_hex(hex: &[u8]) -> Option<Self> {
         match hex.len() {
             40 => Self::parse_hex(ObjectFormat::Sha1, hex),
@@ -110,18 +117,22 @@ impl ObjectId {
         Some(Self { format, bytes })
     }
 
+    /// Returns the hash algorithm for this ID.
     pub const fn format(&self) -> ObjectFormat {
         self.format
     }
 
+    /// Borrows the binary digest in Git byte order.
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes[..self.format.raw_len()]
     }
 
+    /// Returns whether every byte is zero, as in Git’s null object ID.
     pub fn is_null(&self) -> bool {
         self.as_bytes().iter().all(|&byte| byte == 0)
     }
 
+    /// Encodes the full ID as lowercase hexadecimal digits.
     pub fn to_hex(&self) -> String {
         const DIGITS: &[u8; 16] = b"0123456789abcdef";
         let mut hex = String::with_capacity(self.format.hex_len());

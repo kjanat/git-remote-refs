@@ -178,7 +178,9 @@ jobs:
           permission-contents: write
 
       - uses: actions/checkout@v7
-        with: { ref: "${{ needs.source.outputs.ref }}", persist-credentials: false }
+        with:
+          ref: ${{ needs.source.outputs.ref }}
+          persist-credentials: false
 
       - uses: actions/download-artifact@v8
         with:
@@ -189,7 +191,8 @@ jobs:
           merge-multiple: true
 
       - uses: kjanat/beepboop/actions/publish-refs@v1
-        env: { "${{ insert }}": "${{ fromJSON(steps.token.outputs.git-identity || '{}') }}" }
+        env:
+          ${{ insert }}: ${{ fromJSON(steps.token.outputs.git-identity || '{}') }}
         with: { token: "${{ steps.token.outputs.token }}" }
 
       - uses: kjanat/beepboop/actions/draft-release@v1

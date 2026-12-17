@@ -1,10 +1,15 @@
 use git_remote_refs as git;
-use git_remote_refs::{Capabilities, Discovery, Error, Limits, ObjectId};
+use git_remote_refs::Capabilities;
+use git_remote_refs::Discovery;
+use git_remote_refs::Error;
+use git_remote_refs::Limits;
+use git_remote_refs::ObjectId;
 use js_sys::Reflect;
 use serde::Serialize;
 use serde_bytes::ByteBuf;
 use std::collections::BTreeMap;
-use tsify::{Ts, Tsify};
+use tsify::Ts;
+use tsify::Tsify;
 use wasm_bindgen::prelude::*;
 
 #[derive(Serialize, Tsify)]
@@ -366,26 +371,29 @@ pub struct JsRemote {
     remote: git::Remote,
     discovery: Option<Discovery>,
     list: Option<git::RefList>,
-    prefixes: Vec<String>,
+    pending_prefixes: Option<Vec<String>>,
 }
 
 #[wasm_bindgen(js_class = Remote)]
 impl JsRemote {
+    /// Creates a remote for an HTTP or HTTPS repository. Start with discoveryRequest().
     #[wasm_bindgen(constructor)]
     pub fn new(url: &str) -> Result<JsRemote, JsValue> {
         Ok(Self {
             remote: git::Remote::new(url).map_err(error)?,
             discovery: None,
             list: None,
-            prefixes: Vec::new(),
+            pending_prefixes: None,
         })
     }
 
+    /// Builds the initial request. Send it and pass the response to acceptDiscovery().
     #[wasm_bindgen(js_name = discoveryRequest)]
     pub fn discovery_request(&self) -> Result<Ts<GitRequest>, JsValue> {
         ts(&self.remote.discovery_request().into())
     }
 
+    /// Accepts a discovery response and clears any previous or pending listing.
     #[wasm_bindgen(js_name = acceptDiscovery)]
     pub fn accept_discovery(
         &mut self,
@@ -396,9 +404,13 @@ impl JsRemote {
         let discovery = git::parse_discovery(&response(status, content_type.as_deref(), body))
             .map_err(error)?;
         self.discovery = Some(discovery);
+        self.list = None;
+        self.pending_prefixes = None;
         Ok(())
     }
 
+    /// Starts a listing for any matching prefix. An empty array selects all refs.
+    /// Legacy discovery supplies the result immediately. For v2, send the returned request and call acceptList().
     #[wasm_bindgen(js_name = listRequest)]
     pub fn list_request(
         &mut self,
@@ -415,12 +427,15 @@ impl JsRemote {
                     .remote
                     .ls_refs_request(capabilities, &borrowed)
                     .map_err(error)?;
-                self.prefixes = prefixes;
-                ts(&GitRequest::from(pending)).map(Some)
+                let request = ts(&GitRequest::from(pending))?;
+                self.list = None;
+                self.pending_prefixes = Some(prefixes);
+                Ok(Some(request))
             }
         }
     }
 
+    /// Consumes the pending listing response. Start a new listing to retry after an error.
     #[wasm_bindgen(js_name = acceptList)]
     pub fn accept_list(
         &mut self,
@@ -428,8 +443,11 @@ impl JsRemote {
         content_type: Option<String>,
         body: &[u8],
     ) -> Result<(), JsValue> {
+        let pending_prefixes = self.pending_prefixes.take();
         let capabilities = self.capabilities()?;
-        let prefixes: Vec<&str> = self.prefixes.iter().map(String::as_str).collect();
+        let prefixes = pending_prefixes
+            .ok_or_else(|| error(Error::Protocol("no ref listing request is pending")))?;
+        let prefixes: Vec<&str> = prefixes.iter().map(String::as_str).collect();
         let list = git::parse_ls_refs(
             capabilities,
             &response(status, content_type.as_deref(), body),
@@ -440,15 +458,30 @@ impl JsRemote {
         Ok(())
     }
 
+    /// Returns the last completed listing. Throws while a new listing is pending or after it fails.
     pub fn refs(&self) -> Result<Ts<RefList>, JsValue> {
         ts(&RefList::from(self.list.as_ref().ok_or_else(not_ready)?))
     }
 
+    /// Checks Git’s candidate names against the current listing and reports any missing coverage.
     pub fn resolve(&self, name: &str) -> Result<Ts<Resolution>, JsValue> {
         let list = self.list.as_ref().ok_or_else(not_ready)?;
         ts(&Resolution::from(git::resolve(list, name).map_err(error)?))
     }
 
+    /// Returns the lowercase ID if the input matches the discovered hash format, otherwise undefined.
+    #[wasm_bindgen(js_name = objectId)]
+    pub fn object_id(&self, name: &str) -> Result<Option<String>, JsValue> {
+        let format = match self.discovery.as_ref().ok_or_else(not_ready)? {
+            Discovery::V0(list) => list.format,
+            Discovery::V2(capabilities) => capabilities.object_format(),
+        };
+        Ok(ObjectId::from_hex(name.as_bytes())
+            .filter(|oid| oid.format() == format)
+            .map(|oid| oid.to_hex()))
+    }
+
+    /// Builds a shallow v2 fetch for one or more full object IDs.
     #[wasm_bindgen(js_name = fetchRequest)]
     pub fn fetch_request(&self, oids: Vec<String>) -> Result<Ts<GitRequest>, JsValue> {
         let wants = object_ids(&oids)?;
@@ -459,6 +492,7 @@ impl JsRemote {
         ts(&GitRequest::from(request))
     }
 
+    /// Verifies a fetch response and returns the requested objects in input order along with the decoded pack.
     #[wasm_bindgen(js_name = acceptFetch)]
     pub fn accept_fetch(
         &self,
@@ -497,6 +531,7 @@ impl JsRemote {
     }
 }
 
+/// Returns the literal names to list for Git-style resolution, in lookup order.
 #[wasm_bindgen]
 pub fn candidates(name: &str) -> Result<Vec<String>, JsValue> {
     if ObjectId::from_hex(name.as_bytes()).is_none() {
@@ -505,6 +540,7 @@ pub fn candidates(name: &str) -> Result<Vec<String>, JsValue> {
     Ok(git::candidates(name))
 }
 
+/// Parses a saved legacy info/refs body synchronously. Await init() before calling this function.
 #[wasm_bindgen(js_name = parseAdvertisement)]
 pub fn parse_advertisement(bytes: &[u8]) -> Result<Ts<RefList>, JsValue> {
     ts(&RefList::from(

@@ -1,5 +1,5 @@
-import { createClient } from './client.ts';
-import { loadWasm } from './runtime-wasm-loader.ts';
+import { nativeClient } from './native-client.ts';
+
 export type {
 	Fetched,
 	GitObject,
@@ -20,4 +20,12 @@ export type {
 } from './client.ts';
 export { parseAdvertisement } from './client.ts';
 
-export const { init, listRefs, getRef, resolve, resolveObject, getObject, peel } = createClient(loadWasm);
+export const {
+	init,
+	listRefs,
+	getRef,
+	resolve,
+	resolveObject,
+	getObject,
+	peel,
+} = nativeClient;

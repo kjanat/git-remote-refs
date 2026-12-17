@@ -36,3 +36,18 @@ Reuse the remote for subsequent calls to the same repository and release it when
 `fetched.wanted` contains the exact objects in input order. `fetched.objects` pairs object IDs with all decoded objects, including any tag targets the server included. For an annotated tag, look up its `target` in those pairs before requesting another object.
 
 For a saved v0 advertisement, pass the bytes directly to `parse-advertisement`. This operation needs no remote or HTTP client.
+
+## Use the component from JavaScript
+
+[Jco](https://bytecodealliance.github.io/jco/transpiling.html) can generate JavaScript bindings for the same component Go uses. From the repository root, transpile it into a temporary directory.
+
+```sh
+out=$(mktemp -d)
+npx --yes --package=@bytecodealliance/jco@1.43.0 jco transpile \
+  go/git-remote-refs.wasm --out-dir "$out" --name git-remote-refs \
+  --instantiation sync --no-nodejs-compat
+```
+
+The output contains an ES module, TypeScript declarations, and three core Wasm files. Call `instantiate` with a callback that returns each compiled `WebAssembly.Module` by filename and an empty imports object. The generated module needs no WASI shim.
+
+A Git protocol v2 fixture resolved `HEAD` in Node.js 22 and 26, Bun, Deno, Chromium, and workerd. The workerd test loaded all three Wasm modules as static imports without `nodejs_compat`. The npm package currently uses `wasm-bindgen`. Switching it to Jco would require adapting the HTTP wrappers for `getRef()` and `resolveObject()` and checking the packaged entry points in each runtime.

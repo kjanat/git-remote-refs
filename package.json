@@ -43,7 +43,6 @@
 	"scripts": {
 		"build": "mise run build",
 		"prepack": "mise run build",
-		"playwright": "npx -y playwright",
 		"prepare": "mise i",
 		"wrangler": "npx -y wrangler"
 	},

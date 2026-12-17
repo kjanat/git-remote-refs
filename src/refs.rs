@@ -1,14 +1,19 @@
-use crate::{
-    Capabilities, Error, ObjectFormat, ObjectId, Remote, Request, Response,
-    http::{self, RESULT},
-    pkt::{Reader, Writer},
-};
-use alloc::{
-    collections::BTreeMap,
-    format,
-    string::{String, ToString},
-    vec::Vec,
-};
+use crate::Capabilities;
+use crate::Error;
+use crate::ObjectFormat;
+use crate::ObjectId;
+use crate::Remote;
+use crate::Request;
+use crate::Response;
+use crate::http::RESULT;
+use crate::http::{self};
+use crate::pkt::Reader;
+use crate::pkt::Writer;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ref {
@@ -26,24 +31,26 @@ pub struct RefList {
 }
 
 impl RefList {
-    fn new(format: ObjectFormat, prefixes: &[&str]) -> Self {
+    fn new(format: ObjectFormat) -> Self {
         Self {
             format,
             refs: BTreeMap::new(),
             unborn: BTreeMap::new(),
-            prefixes: (!prefixes.is_empty())
-                .then(|| prefixes.iter().map(ToString::to_string).collect()),
+            prefixes: None,
         }
     }
 
+    /// Looks up an exact name in the current refs. Unborn names appear separately in [`Self::unborn`].
     pub fn get(&self, name: &str) -> Option<&Ref> {
         self.refs.get(name)
     }
 
+    /// Returns whether this listing covers every possible ref name.
     pub fn is_complete(&self) -> bool {
         self.prefixes.is_none()
     }
 
+    /// Checks whether the listing can establish the presence or absence of this name.
     pub fn covers(&self, name: &str) -> bool {
         self.prefixes.as_ref().is_none_or(|prefixes| {
             prefixes
@@ -52,6 +59,8 @@ impl RefList {
         })
     }
 
+    /// Keeps refs and unborn names matching any supplied prefix.
+    /// An empty slice preserves the listing. Repeated calls intersect coverage, so widening a prefix cannot recover excluded refs.
     pub fn restrict(mut self, prefixes: &[&str]) -> Result<Self, Error> {
         if prefixes.is_empty() {
             return Ok(self);
@@ -62,19 +71,32 @@ impl RefList {
         let keep = |name: &String| prefixes.iter().any(|prefix| name.starts_with(prefix));
         self.refs.retain(|name, _| keep(name));
         self.unborn.retain(|name, _| keep(name));
-        let mut narrowed: Vec<String> = prefixes.iter().map(ToString::to_string).collect();
-        if let Some(previous) = self.prefixes.take() {
-            narrowed.retain(|prefix| {
-                previous
-                    .iter()
-                    .any(|outer| prefix.starts_with(outer.as_str()))
-            });
-        }
-        self.prefixes = Some(narrowed);
+        self.prefixes = Some(match self.prefixes {
+            None => prefixes.iter().map(ToString::to_string).collect(),
+            Some(previous) => {
+                let mut intersection = Vec::new();
+                for &prefix in prefixes {
+                    for old in &previous {
+                        let overlap = if prefix.starts_with(old.as_str()) {
+                            prefix
+                        } else if old.starts_with(prefix) {
+                            old
+                        } else {
+                            continue;
+                        };
+                        if !intersection.contains(&overlap) {
+                            intersection.push(overlap);
+                        }
+                    }
+                }
+                intersection.into_iter().map(ToString::to_string).collect()
+            }
+        });
         Ok(self)
     }
 }
 
+/// Validates a literal ref name, including single components such as `HEAD`. Revision expressions are invalid.
 pub fn check_ref_name(name: &str) -> Result<(), Error> {
     let forbidden = |byte: u8| {
         byte < 0x20
@@ -118,7 +140,7 @@ fn oid(format: ObjectFormat, hex: &[u8]) -> Result<ObjectId, Error> {
 }
 
 pub(crate) fn parse_v0(reader: &mut Reader) -> Result<RefList, Error> {
-    let mut list = RefList::new(ObjectFormat::Sha1, &[]);
+    let mut list = RefList::new(ObjectFormat::Sha1);
     let mut symrefs = BTreeMap::new();
     let mut first = true;
     while let Some(line) = reader.line()? {
@@ -212,6 +234,8 @@ pub(crate) fn parse_v0(reader: &mut Reader) -> Result<RefList, Error> {
 }
 
 impl Remote {
+    /// Builds a v2 listing request for any of the supplied prefixes, or all refs for an empty slice.
+    /// Pass the same prefixes to [`parse_ls_refs`] because servers may return extra names.
     pub fn ls_refs_request(
         &self,
         capabilities: &Capabilities,
@@ -238,6 +262,7 @@ impl Remote {
     }
 }
 
+/// Validates the full v2 reply, then filters refs and unborn names by the requested prefixes.
 pub fn parse_ls_refs(
     capabilities: &Capabilities,
     response: &Response,
@@ -245,7 +270,7 @@ pub fn parse_ls_refs(
 ) -> Result<RefList, Error> {
     let format = capabilities.object_format();
     let mut reader = Reader::new(http::body(response, RESULT)?);
-    let mut list = RefList::new(format, prefixes);
+    let mut list = RefList::new(format);
     while let Some(line) = reader.line()? {
         let mut fields = line.split(|&byte| byte == b' ');
         let (Some(first), Some(name)) = (fields.next(), fields.next()) else {
@@ -288,7 +313,7 @@ pub fn parse_ls_refs(
     if !reader.is_empty() {
         return Err(Error::Protocol("unexpected data after flush"));
     }
-    Ok(list)
+    list.restrict(prefixes)
 }
 
 #[cfg(test)]
@@ -306,6 +331,29 @@ mod tests {
         let mut input: Vec<u8> = lines.iter().flat_map(|line| pkt(line)).collect();
         input.extend_from_slice(b"0000");
         parse_v0(&mut Reader::new(&input))
+    }
+
+    fn v2_response(body: &[u8], prefixes: &[&str]) -> Result<RefList, Error> {
+        let crate::Discovery::V2(caps) =
+            crate::discovery::parse_body(b"000eversion 2\n0000").unwrap()
+        else {
+            panic!("expected a protocol v2 advertisement");
+        };
+        parse_ls_refs(
+            &caps,
+            &Response {
+                status: 200,
+                content_type: Some(http::RESULT),
+                body,
+            },
+            prefixes,
+        )
+    }
+
+    fn v2_body(lines: &[&str]) -> Vec<u8> {
+        let mut body: Vec<_> = lines.iter().flat_map(|line| pkt(line.as_bytes())).collect();
+        body.extend_from_slice(b"0000");
+        body
     }
 
     const A: &str = "1111111111111111111111111111111111111111";
@@ -370,24 +418,7 @@ mod tests {
         );
         assert!(v0(&[tag.as_bytes(), peeled.as_bytes(), peeled.as_bytes()]).is_err());
 
-        let crate::Discovery::V2(caps) =
-            crate::discovery::parse_body(b"000eversion 2\n0000").unwrap()
-        else {
-            panic!()
-        };
-        let parse = |lines: &[&str]| {
-            let mut body: Vec<_> = lines.iter().flat_map(|line| pkt(line.as_bytes())).collect();
-            body.extend_from_slice(b"0000");
-            parse_ls_refs(
-                &caps,
-                &Response {
-                    status: 200,
-                    content_type: Some(http::RESULT),
-                    body: &body,
-                },
-                &[],
-            )
-        };
+        let parse = |lines: &[&str]| v2_response(&v2_body(lines), &[]);
         assert!(parse(&[]).unwrap().refs.is_empty());
         assert_eq!(
             parse(&[&tag, &format!("{B} refs/tags/v1")]),
@@ -411,6 +442,62 @@ mod tests {
         assert!(parse(&[&head, unborn]).is_err());
         assert!(parse(&[unborn, unborn]).is_err());
         assert!(parse(&[&format!("{tag} peeled:{B} peeled:{A}")]).is_err());
+    }
+
+    #[test]
+    fn v2_filters_refs_and_unborn_entries_by_requested_prefixes() {
+        let body = v2_body(&[
+            &format!("{A} refs/heads/main"),
+            &format!("{B} refs/tags/v1"),
+            "unborn HEAD symref-target:refs/heads/main",
+        ]);
+        let all = v2_response(&body, &[]).unwrap();
+        assert!(all.is_complete());
+        assert_eq!(all.refs.len(), 2);
+        assert_eq!(all.unborn.len(), 1);
+
+        let tags = v2_response(&body, &["refs/tags/v"]).unwrap();
+        assert_eq!(tags.refs.keys().collect::<Vec<_>>(), ["refs/tags/v1"]);
+        assert!(tags.unborn.is_empty());
+        assert_eq!(tags.prefixes, Some(vec!["refs/tags/v".into()]));
+        assert!(tags.covers("refs/tags/v2"));
+        assert!(!tags.covers("refs/heads/main"));
+
+        let multiple = v2_response(&body, &["HEAD", "refs/heads/ma", "missing"]).unwrap();
+        assert_eq!(
+            multiple.refs.keys().collect::<Vec<_>>(),
+            ["refs/heads/main"]
+        );
+        assert_eq!(multiple.unborn, all.unborn);
+        assert!(multiple.covers("missing"));
+        assert!(!multiple.covers("refs/tags/v1"));
+
+        let unmatched = v2_response(&body, &["missing"]).unwrap();
+        assert!(unmatched.refs.is_empty());
+        assert!(unmatched.unborn.is_empty());
+        assert!(!unmatched.is_complete());
+        assert!(unmatched.covers("missing"));
+    }
+
+    #[test]
+    fn v2_checks_unrequested_records_and_framing_before_filtering() {
+        let main = format!("{A} refs/heads/main");
+        let tag = format!("{B} refs/tags/v1");
+        let prefixes = &["refs/tags/"];
+        assert_eq!(
+            v2_response(&v2_body(&[&tag, &main, &main]), prefixes),
+            Err(Error::Protocol("duplicate ref name"))
+        );
+        assert_eq!(
+            v2_response(&v2_body(&[&tag, "invalid-id refs/heads/main"]), prefixes),
+            Err(Error::Protocol("invalid object ID"))
+        );
+        let mut trailing = v2_body(&[&tag, &main]);
+        trailing.extend_from_slice(b"0000");
+        assert_eq!(
+            v2_response(&trailing, prefixes),
+            Err(Error::Protocol("unexpected data after flush"))
+        );
     }
 
     #[test]
@@ -488,5 +575,51 @@ mod tests {
         assert_eq!(narrower.prefixes, Some(vec!["refs/tags/v".into()]));
         assert_eq!(list.clone().restrict(&[]).unwrap(), list);
         assert_eq!(list.restrict(&["bad prefix"]), Err(Error::InvalidPrefix));
+    }
+
+    #[test]
+    fn restrict_intersects_previous_and_requested_coverage() {
+        let tag = format!("{B} refs/tags/v1\n");
+        let covered = v0(&[tag.as_bytes()])
+            .unwrap()
+            .restrict(&["refs/tags/v", "refs/heads/"])
+            .unwrap();
+        let cases: &[(&[&str], &[&str])] = &[
+            (&["refs/tags/"], &["refs/tags/v"]),
+            (&["refs/tags/v1"], &["refs/tags/v1"]),
+            (&["refs/tags/v"], &["refs/tags/v"]),
+            (
+                &["refs/tags/", "refs/heads/main", "refs/remotes/"],
+                &["refs/tags/v", "refs/heads/main"],
+            ),
+            (&["refs/remotes/"], &[]),
+        ];
+        for &(requested, expected) in cases {
+            let result = covered.clone().restrict(requested).unwrap();
+            let actual: Vec<&str> = result
+                .prefixes
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(String::as_str)
+                .collect();
+            assert_eq!(actual, expected);
+            assert!(!result.is_complete());
+            for name in [
+                "refs/tags/v1",
+                "refs/tags/v2",
+                "refs/tags/other",
+                "refs/heads/main",
+                "refs/remotes/origin/main",
+            ] {
+                assert_eq!(
+                    result.covers(name),
+                    expected.iter().any(|prefix| name.starts_with(prefix)),
+                    "{name} with {requested:?}"
+                );
+            }
+            assert_eq!(result.get("refs/tags/v1").is_some(), !expected.is_empty());
+        }
+        assert_eq!(covered.clone().restrict(&[]).unwrap(), covered);
     }
 }

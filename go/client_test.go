@@ -246,6 +246,44 @@ func TestListRefs(t *testing.T) {
 	}
 }
 
+func TestListRefsWhenServerIgnoresPrefixes(t *testing.T) {
+	main, tag, nextTag := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+	var listing []byte
+	for _, record := range []string{
+		"unborn HEAD symref-target:refs/heads/main\n",
+		main + " refs/heads/main\n",
+		tag + " refs/tags/v1\n",
+		nextTag + " refs/tags/v10\n",
+	} {
+		listing = append(listing, pkt([]byte(record))...)
+	}
+	listing = append(listing, "0000"...)
+	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			backend.ServeHTTP(w, r)
+			return
+		}
+		respond(t, w, http.StatusOK, resultT, listing)
+	})
+	ctx := t.Context()
+	url := repo(server, "sha1")
+	tags, err := shared.ListRefs(ctx, url, "refs/tags/v")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]Ref{"refs/tags/v1": {OID: tag}, "refs/tags/v10": {OID: nextTag}}
+	if !reflect.DeepEqual(tags.Refs, want) || len(tags.Unborn) != 0 || !reflect.DeepEqual(tags.Prefixes, []string{"refs/tags/v"}) {
+		t.Fatalf("tags = %+v", tags)
+	}
+	ref, ok, err := shared.GetRef(ctx, url, "refs/tags/v1")
+	if err != nil || !ok || ref.OID != tag {
+		t.Fatalf("GetRef refs/tags/v1 = %+v, %v, %v", ref, ok, err)
+	}
+	if _, ok, err := shared.GetRef(ctx, url, "refs/tags/v"); err != nil || ok {
+		t.Fatalf("GetRef refs/tags/v = %v, %v", ok, err)
+	}
+}
+
 func TestProtocolV0(t *testing.T) {
 	ctx := context.Background()
 	old, err := shared.ListRefs(ctx, repo(v0, "sha1"))

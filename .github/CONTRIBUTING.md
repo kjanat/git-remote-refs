@@ -55,7 +55,6 @@ autofix.ci commits a refreshed component when the binary changes.
 Maintainers release from the `git-remote-refs` Beepboop stream. Cargo, npm, and
 the Go module share a version. Beepboop plans from `master` and owns workflow
 dispatch, retries, and signed tags. Use its CLI for releases, including recovery.
-The legacy `mise run release` task pushes tags directly and bypasses this process.
 
 Add release notes under `## [Unreleased]` in `CHANGELOG.md`. Beepboop dates
 the new section, updates comparison links and prepares a version PR with
@@ -78,11 +77,15 @@ Both registries use GitHub Actions OIDC from `release.yml` through the
    awaiting approval, use
    `mise exec -- beepboop runs publish <run-id> --sourceSha <reviewed-sha>`
    with the commit you reviewed.
-4. **Verify publication.** The promotion builds and tests the packages once, records the GitHub Actions artifact in Beepboop, and publishes the crate. The npm
-   operation follows, then the GitHub release operation publishes the refs,
-   uploads the crate, npm tarball, and component Wasm from that same artifact to the draft, and publishes
-   the release. Check the version on crates.io and npm, the Go module tag
-   (`go/vX.Y.Z`), and the assets on the GitHub release (`vX.Y.Z`).
+4. **Verify publication.** The promotion builds and tests the packages once,
+   records the GitHub Actions artifact in Beepboop, and publishes the crate.
+   After npm publishes, Beepboop's `publish-refs` action pushes both signed
+   tags from the approved commit. GitHub uses `vX.Y.Z` for the release, and
+   Go uses `go/vX.Y.Z` for the module in `go/`. The `refs/pending/go/` refs
+   belong to the previous workflow. The release operation then attaches the
+   crate, npm tarball, and component Wasm from the tested artifact and publishes
+   the GitHub release. Check the version on crates.io and npm, the Go module
+   version, and the GitHub release assets.
 
 If an operation fails, identify it with `mise exec -- beepboop runs list` and
 inspect `mise exec -- beepboop runs recover --help` for recovery options.

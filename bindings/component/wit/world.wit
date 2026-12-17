@@ -141,19 +141,31 @@ interface git {
     }
 
     resource remote {
+        /// Creates a remote for an HTTP or HTTPS repository.
         constructor(url: string) -> result<remote, error>;
+        /// Builds the initial request for capabilities or legacy refs.
         discovery-request: func() -> request;
+        /// Accepts the discovery response and discards completed and pending listings.
         accept-discovery: func(response: response) -> result<_, error>;
+        /// Returns the original legacy listing, or none for protocol v2.
         advertisement: func() -> result<option<ref-list>, error>;
+        /// Selects names matching any prefix, or all names for an empty list. Legacy results are ready immediately. Send the returned request for v2.
         list-request: func(prefixes: list<string>) -> result<option<request>, error>;
+        /// Consumes a pending v2 response. Start a new request to retry a failed listing.
         accept-list: func(response: response) -> result<_, error>;
+        /// Returns the current listing once it has completed successfully.
         refs: func() -> result<ref-list, error>;
+        /// Checks Git candidates against the current listing and reports gaps in coverage.
         resolve: func(name: string) -> result<resolution, error>;
+        /// Builds a shallow v2 request for the supplied full object IDs.
         fetch-request: func(oids: list<string>) -> result<request, error>;
+        /// Verifies the pack and returns requested objects in input order alongside all decoded objects.
         accept-fetch: func(response: response, oids: list<string>) -> result<fetched, error>;
     }
 
+    /// Lists the ref names Git checks for this input in lookup order.
     candidates: func(name: string) -> result<list<string>, error>;
+    /// Reads a saved legacy advertisement body without contacting a remote.
     parse-advertisement: func(body: list<u8>) -> result<ref-list, error>;
 }
 

@@ -21,10 +21,15 @@ jobs:
     env: { MISE_ENABLE_TOOLS: "wasm-tools,rust" }
     steps:
       - uses: actions/checkout@v7
-        with: { ref: "${{ github.event.pull_request.head.sha }}", persist-credentials: false }
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
 
       - uses: kjanat/mise-action@v6
         with: { cache: true, cache_save: false }
+
+      - name: Install nightly Rust and rustfmt
+        run: rustup toolchain install nightly --no-self-update --profile minimal --component rustfmt
 
       - run: mise run component:build
 
@@ -34,4 +39,5 @@ jobs:
       - uses: kjanat/actions@fmt
 
       - uses: autofix-ci/action@v1
-        with: { commit-message: "Rebuild the embedded Go component/format code" }
+        with:
+          commit-message: "Rebuild the embedded Go component/format code"

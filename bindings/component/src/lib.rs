@@ -1,10 +1,29 @@
-use exports::kjanat::git_remote_refs::git::{
-    Blob, Commit, Error, Fetched, GitObject, GitRef, Guest, GuestRemote, Method, ObjectFormat,
-    ObjectKind, ObjectMatch, RefList, RefMatch, Request, Resolution, Response, Signature, Tag,
-    Tree, TreeEntry,
-};
+use exports::kjanat::git_remote_refs::git::Blob;
+use exports::kjanat::git_remote_refs::git::Commit;
+use exports::kjanat::git_remote_refs::git::Error;
+use exports::kjanat::git_remote_refs::git::Fetched;
+use exports::kjanat::git_remote_refs::git::GitObject;
+use exports::kjanat::git_remote_refs::git::GitRef;
+use exports::kjanat::git_remote_refs::git::Guest;
+use exports::kjanat::git_remote_refs::git::GuestRemote;
+use exports::kjanat::git_remote_refs::git::Method;
+use exports::kjanat::git_remote_refs::git::ObjectFormat;
+use exports::kjanat::git_remote_refs::git::ObjectKind;
+use exports::kjanat::git_remote_refs::git::ObjectMatch;
+use exports::kjanat::git_remote_refs::git::RefList;
+use exports::kjanat::git_remote_refs::git::RefMatch;
+use exports::kjanat::git_remote_refs::git::Request;
+use exports::kjanat::git_remote_refs::git::Resolution;
+use exports::kjanat::git_remote_refs::git::Response;
+use exports::kjanat::git_remote_refs::git::Signature;
+use exports::kjanat::git_remote_refs::git::Tag;
+use exports::kjanat::git_remote_refs::git::Tree;
+use exports::kjanat::git_remote_refs::git::TreeEntry;
 use git_remote_refs as git;
-use git_remote_refs::{Capabilities, Discovery, Limits, ObjectId};
+use git_remote_refs::Capabilities;
+use git_remote_refs::Discovery;
+use git_remote_refs::Limits;
+use git_remote_refs::ObjectId;
 use std::cell::RefCell;
 
 wit_bindgen::generate!({ world: "git-remote-refs" });
@@ -220,7 +239,7 @@ fn not_ready() -> Error {
 struct State {
     discovery: Option<Discovery>,
     list: Option<git::RefList>,
-    prefixes: Vec<String>,
+    pending_prefixes: Option<Vec<String>>,
 }
 
 impl State {
@@ -254,7 +273,11 @@ impl GuestRemote for Remote {
     }
 
     fn accept_discovery(&self, reply: Response) -> Result<(), Error> {
-        self.state.borrow_mut().discovery = Some(git::parse_discovery(&response(&reply))?);
+        let discovery = git::parse_discovery(&response(&reply))?;
+        *self.state.borrow_mut() = State {
+            discovery: Some(discovery),
+            ..State::default()
+        };
         Ok(())
     }
 
@@ -282,7 +305,8 @@ impl GuestRemote for Remote {
             }
             Discovery::V2(capabilities) => {
                 let pending = self.remote.ls_refs_request(capabilities, &borrowed)?;
-                state.prefixes = prefixes;
+                state.list = None;
+                state.pending_prefixes = Some(prefixes);
                 Ok(Some(pending.into()))
             }
         }
@@ -290,8 +314,12 @@ impl GuestRemote for Remote {
 
     fn accept_list(&self, reply: Response) -> Result<(), Error> {
         let mut state = self.state.borrow_mut();
-        let prefixes: Vec<&str> = state.prefixes.iter().map(String::as_str).collect();
-        let list = git::parse_ls_refs(state.capabilities()?, &response(&reply), &prefixes)?;
+        let pending_prefixes = state.pending_prefixes.take();
+        let capabilities = state.capabilities()?;
+        let prefixes =
+            pending_prefixes.ok_or(git::Error::Protocol("no ref listing request is pending"))?;
+        let prefixes: Vec<&str> = prefixes.iter().map(String::as_str).collect();
+        let list = git::parse_ls_refs(capabilities, &response(&reply), &prefixes)?;
         state.list = Some(list);
         Ok(())
     }
