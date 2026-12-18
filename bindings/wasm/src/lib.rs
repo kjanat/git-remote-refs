@@ -1,5 +1,4 @@
 use git_remote_refs as git;
-use git_remote_refs::Discovery;
 use git_remote_refs::Error;
 use git_remote_refs::Limits;
 use git_remote_refs::ObjectId;
@@ -439,10 +438,7 @@ impl JsRemote {
     /// Returns the lowercase ID if the input matches the discovered hash format, otherwise undefined.
     #[wasm_bindgen(js_name = objectId)]
     pub fn object_id(&self, name: &str) -> Result<Option<String>, JsValue> {
-        let format = match self.state.discovery().map_err(error)? {
-            Discovery::V0(list) => list.format,
-            Discovery::V2(capabilities) => capabilities.object_format(),
-        };
+        let format = self.state.discovery().map_err(error)?.object_format();
         Ok(ObjectId::from_hex(name.as_bytes())
             .filter(|oid| oid.format() == format)
             .map(|oid| oid.to_hex()))

@@ -124,6 +124,11 @@ func NewFactory(ctx context.Context, e *wacogo.Engine) (*Factory, error) {
 		Results: []host.ResultDecl{{Name: "", Type: host.Result{Ok: host.Option{Inner: typRequest_}, Err: typError_}}},
 	}, wrapRemoteListRequest(f_))
 
+	b_.AddFunction("[method]remote.object-format", &host.FuncType{
+		Params:  []host.Param{{Name: "self", Type: f_.remoteRT.Borrow()}},
+		Results: []host.ResultDecl{{Name: "", Type: host.Result{Ok: typObjectFormat_, Err: typError_}}},
+	}, wrapRemoteObjectFormat(f_))
+
 	b_.AddFunction("[method]remote.refs", &host.FuncType{
 		Params:  []host.Param{{Name: "self", Type: f_.remoteRT.Borrow()}},
 		Results: []host.ResultDecl{{Name: "", Type: host.Result{Ok: typRefList_, Err: typError_}}},
@@ -1388,6 +1393,9 @@ func liftMemRefList(ctx context.Context, caller, callee *host.CallContext, h *ho
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr); !ok_ {
 		return RefList{}, fmt.Errorf("wacogo/witgen: liftMemRefList: field ObjectFormat: bad memory read")
 	} else {
+		if uint64(tmp_) >= 2 {
+			return RefList{}, fmt.Errorf("invalid object-format discriminant %d", uint64(tmp_))
+		}
 		v_.ObjectFormat = ObjectFormat(tmp_)
 	}
 	if tmp_, err_ := liftMemListTupleStringGitRef(ctx, caller, callee, h, w_, recT_.Fields[1].Type, ptr+4); err_ != nil {
@@ -1466,6 +1474,9 @@ func liftMemRequest(ctx context.Context, caller, callee *host.CallContext, h *ho
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr); !ok_ {
 		return Request{}, fmt.Errorf("wacogo/witgen: liftMemRequest: field Method: bad memory read")
 	} else {
+		if uint64(tmp_) >= 2 {
+			return Request{}, fmt.Errorf("invalid method discriminant %d", uint64(tmp_))
+		}
 		v_.Method = Method(tmp_)
 	}
 	if tmp_, err_ := liftMemString(ctx, caller, callee, h, w_, recT_.Fields[1].Type, ptr+4); err_ != nil {
@@ -1749,6 +1760,77 @@ func liftMemResultListStringError(ctx context.Context, caller, callee *host.Call
 		errVal_ = tmp_
 	}
 	return ResultListStringErrorErr{Value: errVal_}, nil
+}
+
+func normalizeResultObjectFormatError(v ResultObjectFormatError) ResultObjectFormatError {
+	switch p := v.(type) {
+	case *ResultObjectFormatErrorOk:
+		if p != nil {
+			return *p
+		}
+	case *ResultObjectFormatErrorErr:
+		if p != nil {
+			return *p
+		}
+	default:
+		return v
+	}
+	return nil
+}
+
+func fromGoMemResultObjectFormatError(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v ResultObjectFormatError) error {
+	switch x := normalizeResultObjectFormatError(v).(type) {
+	case ResultObjectFormatErrorOk:
+		if ok_ := cc.Memory().WriteByte(ptr, 0); !ok_ {
+			return fmt.Errorf("wacogo/witgen: fromGoMemResultObjectFormatError: discriminant: bad memory write")
+		}
+		if ok_ := cc.Memory().WriteByte(ptr+4, uint8(x.Value)); !ok_ {
+			return fmt.Errorf("wacogo/witgen: fromGoMemResultObjectFormatError: OK arm: bad memory write")
+		}
+	case ResultObjectFormatErrorErr:
+		if ok_ := cc.Memory().WriteByte(ptr, 1); !ok_ {
+			return fmt.Errorf("wacogo/witgen: fromGoMemResultObjectFormatError: discriminant: bad memory write")
+		}
+		if err_ := fromGoMemError(ctx, cc, h, ptr+4, x.Value); err_ != nil {
+			return err_
+		}
+	default:
+		return fmt.Errorf("wacogo/witgen: fromGoMemResultObjectFormatError: unknown result case")
+	}
+	return nil
+}
+
+func liftMemResultObjectFormatError(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *gitWrapper, ty wacogo.Type, ptr uint32) (ResultObjectFormatError, error) {
+	resT_ := ty.(wacogo.TypeResult)
+	_ = resT_
+	var disc_ uint8
+	if tmp_, ok_ := callee.Memory().ReadByte(ptr); !ok_ {
+		return nil, fmt.Errorf("wacogo/witgen: liftMemResultObjectFormatError: discriminant: bad memory read")
+	} else {
+		disc_ = tmp_
+	}
+	if disc_ > 1 {
+		return nil, fmt.Errorf("invalid discriminant %d", disc_)
+	}
+	if disc_ == 0 {
+		var okVal_ ObjectFormat
+		if tmp_, ok_ := callee.Memory().ReadByte(ptr + 4); !ok_ {
+			return nil, fmt.Errorf("wacogo/witgen: liftMemResultObjectFormatError: OK arm: bad memory read")
+		} else {
+			if uint64(tmp_) >= 2 {
+				return nil, fmt.Errorf("invalid object-format discriminant %d", uint64(tmp_))
+			}
+			okVal_ = ObjectFormat(tmp_)
+		}
+		return ResultObjectFormatErrorOk{Value: okVal_}, nil
+	}
+	var errVal_ Error
+	if tmp_, err_ := liftMemError(ctx, caller, callee, h, w_, resT_.Err, ptr+4); err_ != nil {
+		return nil, err_
+	} else {
+		errVal_ = tmp_
+	}
+	return ResultObjectFormatErrorErr{Value: errVal_}, nil
 }
 
 func normalizeResultOptionRefListError(v ResultOptionRefListError) ResultOptionRefListError {
@@ -2372,6 +2454,9 @@ func liftMemTag(ctx context.Context, caller, callee *host.CallContext, h *host.C
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr + 16); !ok_ {
 		return Tag{}, fmt.Errorf("wacogo/witgen: liftMemTag: field TargetKind: bad memory read")
 	} else {
+		if uint64(tmp_) >= 4 {
+			return Tag{}, fmt.Errorf("invalid object-kind discriminant %d", uint64(tmp_))
+		}
 		v_.TargetKind = ObjectKind(tmp_)
 	}
 	if tmp_, err_ := liftMemString(ctx, caller, callee, h, w_, recT_.Fields[3].Type, ptr+20); err_ != nil {
@@ -2603,6 +2688,12 @@ func wrapParseAdvertisement(f *Factory) host.Func {
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: parse-advertisement: impl returned error: %w", implErr_)
 		}
+		switch enumValue0_ := normalizeResultRefListError(result_).(type) {
+		case ResultRefListErrorOk:
+			if uint64(enumValue0_.Value.ObjectFormat) >= 2 {
+				return fmt.Errorf("invalid object-format discriminant %d", uint64(enumValue0_.Value.ObjectFormat))
+			}
+		}
 		if err_ := fromGoMemResultRefListError(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
 		}
@@ -2706,6 +2797,25 @@ func wrapRemoteAcceptFetch(f *Factory) host.Func {
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: [method]remote.accept-fetch: impl returned error: %w", implErr_)
 		}
+		switch enumValue0_ := normalizeResultFetchedError(result_).(type) {
+		case ResultFetchedErrorOk:
+			for _, enumValue2_ := range enumValue0_.Value.Wanted {
+				switch enumValue3_ := normalizeGitObject(enumValue2_).(type) {
+				case GitObjectTag:
+					if uint64(enumValue3_.Value.TargetKind) >= 4 {
+						return fmt.Errorf("invalid object-kind discriminant %d", uint64(enumValue3_.Value.TargetKind))
+					}
+				}
+			}
+			for _, enumValue2_ := range enumValue0_.Value.Objects {
+				switch enumValue4_ := normalizeGitObject(enumValue2_.F1).(type) {
+				case GitObjectTag:
+					if uint64(enumValue4_.Value.TargetKind) >= 4 {
+						return fmt.Errorf("invalid object-kind discriminant %d", uint64(enumValue4_.Value.TargetKind))
+					}
+				}
+			}
+		}
 		if err_ := fromGoMemResultFetchedError(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
 		}
@@ -2764,6 +2874,14 @@ func wrapRemoteAdvertisement(f *Factory) host.Func {
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: [method]remote.advertisement: impl returned error: %w", implErr_)
 		}
+		switch enumValue0_ := normalizeResultOptionRefListError(result_).(type) {
+		case ResultOptionRefListErrorOk:
+			if enumValue0_.Value.IsSome {
+				if uint64(enumValue0_.Value.Value.ObjectFormat) >= 2 {
+					return fmt.Errorf("invalid object-format discriminant %d", uint64(enumValue0_.Value.Value.ObjectFormat))
+				}
+			}
+		}
 		if err_ := fromGoMemResultOptionRefListError(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
 		}
@@ -2788,6 +2906,9 @@ func wrapRemoteDiscoveryRequest(f *Factory) host.Func {
 		result_, implErr_ := self_.DiscoveryRequest(ctx)
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: [method]remote.discovery-request: impl returned error: %w", implErr_)
+		}
+		if uint64(result_.Method) >= 2 {
+			return fmt.Errorf("invalid method discriminant %d", uint64(result_.Method))
 		}
 		if err_ := fromGoMemRequest(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
@@ -2822,6 +2943,12 @@ func wrapRemoteFetchRequest(f *Factory) host.Func {
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: [method]remote.fetch-request: impl returned error: %w", implErr_)
 		}
+		switch enumValue0_ := normalizeResultRequestError(result_).(type) {
+		case ResultRequestErrorOk:
+			if uint64(enumValue0_.Value.Method) >= 2 {
+				return fmt.Errorf("invalid method discriminant %d", uint64(enumValue0_.Value.Method))
+			}
+		}
 		if err_ := fromGoMemResultRequestError(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
 		}
@@ -2855,7 +2982,46 @@ func wrapRemoteListRequest(f *Factory) host.Func {
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: [method]remote.list-request: impl returned error: %w", implErr_)
 		}
+		switch enumValue0_ := normalizeResultOptionRequestError(result_).(type) {
+		case ResultOptionRequestErrorOk:
+			if enumValue0_.Value.IsSome {
+				if uint64(enumValue0_.Value.Value.Method) >= 2 {
+					return fmt.Errorf("invalid method discriminant %d", uint64(enumValue0_.Value.Value.Method))
+				}
+			}
+		}
 		if err_ := fromGoMemResultOptionRequestError(ctx, cc, h, outPtr_, result_); err_ != nil {
+			return err_
+		}
+		stack[0] = uint64(outPtr_)
+		return nil
+	}
+}
+
+func wrapRemoteObjectFormat(f *Factory) host.Func {
+	return func(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64) error {
+		fnType_ := cc.Instance().ExportedFunc("[method]remote.object-format").Type()
+		_ = fnType_
+		selfObj_, ok_ := h.LookupResource(host.ExternHandle(uint32(stack[0])))
+		if !ok_ {
+			return fmt.Errorf("wacogo/witgen: [method]remote.object-format: missing rep")
+		}
+		self_ := selfObj_.(Remote)
+		outPtr_, rerr_ := cc.Realloc(ctx, 0, 0, 4, 16)
+		if rerr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]remote.object-format: realloc failed: %w", rerr_)
+		}
+		result_, implErr_ := self_.ObjectFormat(ctx)
+		if implErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]remote.object-format: impl returned error: %w", implErr_)
+		}
+		switch enumValue0_ := normalizeResultObjectFormatError(result_).(type) {
+		case ResultObjectFormatErrorOk:
+			if uint64(enumValue0_.Value) >= 2 {
+				return fmt.Errorf("invalid object-format discriminant %d", uint64(enumValue0_.Value))
+			}
+		}
+		if err_ := fromGoMemResultObjectFormatError(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
 		}
 		stack[0] = uint64(outPtr_)
@@ -2879,6 +3045,12 @@ func wrapRemoteRefs(f *Factory) host.Func {
 		result_, implErr_ := self_.Refs(ctx)
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: [method]remote.refs: impl returned error: %w", implErr_)
+		}
+		switch enumValue0_ := normalizeResultRefListError(result_).(type) {
+		case ResultRefListErrorOk:
+			if uint64(enumValue0_.Value.ObjectFormat) >= 2 {
+				return fmt.Errorf("invalid object-format discriminant %d", uint64(enumValue0_.Value.ObjectFormat))
+			}
 		}
 		if err_ := fromGoMemResultRefListError(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_

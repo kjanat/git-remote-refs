@@ -975,6 +975,10 @@ type faultyRemote struct {
 
 func (r faultyRemote) Drop(ctx context.Context) error { return r.real.Drop(ctx) }
 
+func (r faultyRemote) ObjectFormat(ctx context.Context) (git.ResultObjectFormatError, error) {
+	return inject(r.f, "ObjectFormat", func() (git.ResultObjectFormatError, error) { return r.real.ObjectFormat(ctx) })
+}
+
 func (r faultyRemote) Advertisement(ctx context.Context) (git.ResultOptionRefListError, error) {
 	return inject(r.f, "Advertisement", func() (git.ResultOptionRefListError, error) { return r.real.Advertisement(ctx) })
 }
@@ -1036,6 +1040,15 @@ func TestComponentFailures(t *testing.T) {
 			return err
 		},
 		"advertisement": func(c *Client) error { _, err := c.ParseAdvertisement(ctx, []byte("0000")); return err },
+		"format": func(c *Client) error {
+			return c.WithSession(ctx, repo(v2, "sha1"), func(s *Session) error {
+				format, err := s.ObjectFormat()
+				if err != nil && format != "" {
+					t.Errorf("ObjectFormat returned %q with error %v", format, err)
+				}
+				return err
+			})
+		},
 		"discovery": func(c *Client) error {
 			return c.WithSession(ctx, repo(v2, "sha1"), func(s *Session) error {
 				_, err := s.Advertisement()
@@ -1056,6 +1069,11 @@ func TestComponentFailures(t *testing.T) {
 		{"resolve", "Candidates", 1, nil, nil, unexpected},
 		{"advertisement", "ParseAdvertisement", 1, nil, errInjected, ""},
 		{"advertisement", "ParseAdvertisement", 1, nil, nil, unexpected},
+		{"format", "ObjectFormat", 1, nil, errInjected, ""},
+		{"format", "ObjectFormat", 1, nil, nil, unexpected},
+		{"format", "ObjectFormat", 1, git.ResultObjectFormatErrorOk{Value: git.ObjectFormat(2)}, nil, "invalid object-format discriminant 2"},
+		{"format", "ObjectFormat", 1, git.ResultObjectFormatErrorOk{Value: git.ObjectFormat(255)}, nil, "invalid object-format discriminant 255"},
+		{"format", "ObjectFormat", 1, git.ResultObjectFormatErrorErr{Value: git.ErrorUnsupportedObjectFormat{}}, nil, "unsupported-object-format"},
 		{"discovery", "Advertisement", 1, nil, errInjected, ""},
 		{"discovery", "Advertisement", 1, nil, nil, unexpected},
 		{"discovery", "Advertisement", 1, git.ResultOptionRefListErrorErr{Value: git.ErrorNotSmartHTTP{}}, nil, "not-smart-http"},

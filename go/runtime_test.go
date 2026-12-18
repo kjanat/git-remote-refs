@@ -20,6 +20,7 @@ func TestLoadRuntimeRejectsIncompatibleInterface(t *testing.T) {
 	// Equal-length renames keep the component valid while changing its WIT.
 	for _, tc := range []struct{ original, renamed string }{
 		{"parse-advertisement", "other-advertisement"},
+		{"[method]remote.object-format", "[method]remote.object-foobar"},
 		{"content-type", "content-kind"},
 	} {
 		wasm := bytes.ReplaceAll(component, []byte(tc.original), []byte(tc.renamed))

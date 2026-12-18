@@ -45,6 +45,8 @@ type Remote interface {
 	FetchRequest(ctx context.Context, oids []string) (ResultRequestError, error)
 	// Selects names matching any prefix, or all names for an empty list. Legacy results are ready immediately. Send the returned request for v2.
 	ListRequest(ctx context.Context, prefixes []string) (ResultOptionRequestError, error)
+	// Returns the negotiated hash format without listing refs.
+	ObjectFormat(ctx context.Context) (ResultObjectFormatError, error)
 	// Returns the current listing once it has completed successfully.
 	Refs(ctx context.Context) (ResultRefListError, error)
 	// Checks Git candidates against the current listing and reports gaps in coverage.
@@ -306,6 +308,16 @@ type (
 
 func (ResultListStringErrorOk) isResultListStringError()  {}
 func (ResultListStringErrorErr) isResultListStringError() {}
+
+// ResultObjectFormatError corresponds to a WIT result<...> type.
+type (
+	ResultObjectFormatError    interface{ isResultObjectFormatError() }
+	ResultObjectFormatErrorOk  struct{ Value ObjectFormat }
+	ResultObjectFormatErrorErr struct{ Value Error }
+)
+
+func (ResultObjectFormatErrorOk) isResultObjectFormatError()  {}
+func (ResultObjectFormatErrorErr) isResultObjectFormatError() {}
 
 // ResultOptionRefListError corresponds to a WIT result<...> type.
 type (

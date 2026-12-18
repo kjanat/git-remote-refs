@@ -83,6 +83,8 @@ Use a session sequentially inside the callback. Its context covers discovery and
 
 For a batch of short names, call `s.Advertisement()` first. Legacy servers have already supplied the whole listing. On v2 it returns `nil` without sending a request. Combine the results of `s.Candidates(name)` and pass the prefixes to one `s.ListRefs` call. Check exact names in the result because a prefix can also match longer names.
 
+Call `s.ObjectFormat()` to read the negotiated SHA-1 or SHA-256 format before requesting any refs. It uses the existing discovery state and works even on servers without `ls-refs`. Use it to validate a full object ID before fetching it directly.
+
 Both `Client` and `Session` provide `ListRefs`, `GetRef`, `Resolve`, `ResolveObject`, `GetObject`, `GetObjects`, `Peel` and `PeelMany`. Use `client.ParseAdvertisement` for a saved v0 advertisement.
 
 - `GetObjects` fetches exact objects, including annotated tags themselves. `PeelMany` follows tags and batches missing targets together. When chains converge at different depths, they reuse verified objects from earlier rounds of the same call. Each chain includes its final target and can contain up to 16 objects.
@@ -117,6 +119,6 @@ defer client.Close(context.WithoutCancel(ctx))
 
 Each client keeps its own HTTP configuration. The response limit applies to each successful HTTP response and defaults to 264 MiB. Closing a borrowed client leaves other clients usable. The caller owns the HTTP clients. The standalone `New` and `NewWithOptions` constructors create a private runtime that `Client.Close` releases.
 
-When you supply a trusted component and your own wacogo engine, `LoadRuntime` checks the required exports and their types up front. It accepts additional exports and leaves your engine usable if the component fails validation.
+When you supply a trusted component and your own wacogo engine, `LoadRuntime` checks the required exports and their types up front. It accepts additional exports and leaves your engine usable if the component fails validation. Components built before the addition of `remote.object-format` are incompatible with this version of the Go host.
 
 The example runs synchronously. In a concurrent service, stop accepting work, wait for every operation and `WithSession` callback to return, then close the clients and finally the runtime. If you supplied an engine to `LoadRuntime`, close it last. Give one owner responsibility for shutdown. `Runtime.Close` starts teardown immediately, and a second call can return while the first is still running.

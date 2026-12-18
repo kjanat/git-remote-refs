@@ -19,6 +19,16 @@ pub enum Discovery {
     V2(Capabilities),
 }
 
+impl Discovery {
+    /// Returns the hash format negotiated during discovery, without listing refs.
+    pub const fn object_format(&self) -> ObjectFormat {
+        match self {
+            Self::V0(list) => list.format,
+            Self::V2(capabilities) => capabilities.object_format(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Capabilities {
     format: ObjectFormat,

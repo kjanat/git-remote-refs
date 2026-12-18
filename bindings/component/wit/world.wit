@@ -147,6 +147,8 @@ interface git {
         discovery-request: func() -> request;
         /// Clears previous refs and capabilities even on failure. Outstanding listing replies become stale.
         accept-discovery: func(response: response) -> result<_, error>;
+        /// Returns the negotiated hash format without listing refs.
+        object-format: func() -> result<object-format, error>;
         /// Returns the original legacy listing, or none for protocol v2.
         advertisement: func() -> result<option<ref-list>, error>;
         /// Selects names matching any prefix, or all names for an empty list. Legacy results are ready immediately. Send the returned request for v2.
