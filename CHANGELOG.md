@@ -2,7 +2,8 @@
 
 ## [Unreleased]
 
-- Expose the discovered hash format through Go `Session.ObjectFormat()`, Rust `Discovery::object_format()`, and the component's `remote.object-format` method. The Go host now requires that export when loading an external component.
+- Expose the discovered hash format through Go `Session.ObjectFormat()`, Rust `Discovery::object_format()`, and the component's `remote.object-format` method.
+- **Breaking:** Go `LoadRuntime` now requires external Wasm components to export `remote.object-format`. Rebuild older components or use the bundled component.
 - Upgrade wacogo and `wacogo-witgen` to v0.7.1. The generated Go bindings now reject invalid enum values for object formats, object kinds, and HTTP methods.
 
 ## [0.5.1] - 2026-12-17
