@@ -55,7 +55,7 @@ For a saved v0 advertisement, pass the bytes directly to `parse-advertisement`. 
 
 ```sh
 out=$(mktemp -d)
-npx --yes --package=@bytecodealliance/jco@1.43.0 jco transpile \
+npx --yes --package=@bytecodealliance/jco@1.44.0 jco transpile \
   go/git-remote-refs.wasm --out-dir "${out}" --name git-remote-refs \
   --instantiation sync --no-nodejs-compat
 git upload-pack --advertise-refs . >"${out}/refs.bin"
