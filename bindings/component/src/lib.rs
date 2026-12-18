@@ -255,6 +255,13 @@ impl GuestRemote for Remote {
         Ok(())
     }
 
+    fn object_format(&self) -> Result<ObjectFormat, Error> {
+        Ok(match self.state.borrow().discovery()?.object_format() {
+            git::ObjectFormat::Sha1 => ObjectFormat::Sha1,
+            git::ObjectFormat::Sha256 => ObjectFormat::Sha256,
+        })
+    }
+
     fn advertisement(&self) -> Result<Option<RefList>, Error> {
         match self.state.borrow().discovery()? {
             Discovery::V0(list) => Ok(Some(list.into())),

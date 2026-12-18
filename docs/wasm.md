@@ -29,6 +29,8 @@ The component constructs Git requests. Your host sends each request using the su
 | Resolve  | Read `refs()` for exact names. For a short name, use `candidates(name)` as the listing prefixes and then call `resolve(name)`.                      |
 | Fetch    | Send `fetch-request(oids)` and pass the response and the same IDs to `accept-fetch`.                                                                |
 
+After discovery, `object-format()` returns the negotiated hash format without listing refs. Hosts that require this method must use a component that exports it.
+
 After discovery, `advertisement()` returns the complete v0 ref list or `none` on v2. Reading it leaves both the current filtered list and any pending listing request intact.
 
 Each remote accepts one v2 listing at a time. Finish it with one `accept-list` call.

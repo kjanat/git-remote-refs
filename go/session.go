@@ -89,6 +89,25 @@ func (s *Session) discover() error {
 	return unit(result)
 }
 
+// ObjectFormat returns the negotiated repository hash format without sending
+// a request or changing the active listing.
+func (s *Session) ObjectFormat() (ObjectFormat, error) {
+	if err := s.ctx.Err(); err != nil {
+		return "", err
+	}
+	result, err := s.remote.ObjectFormat(s.ctx)
+	if err != nil {
+		return "", err
+	}
+	switch r := result.(type) {
+	case git.ResultObjectFormatErrorOk:
+		return ObjectFormat(r.Value.String()), nil
+	case git.ResultObjectFormatErrorErr:
+		return "", failure(r.Value)
+	}
+	return "", unexpected(result)
+}
+
 // Advertisement returns the refs supplied during legacy discovery, or nil
 // on protocol v2. It never changes the active listing or sends a request.
 func (s *Session) Advertisement() (*RefList, error) {

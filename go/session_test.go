@@ -17,6 +17,81 @@ import (
 	"github.com/kjanat/wacogo/wasi"
 )
 
+func TestSessionObjectFormat(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		want       ObjectFormat
+	}{
+		{"v2 default SHA-1", "000eversion 2\n0000", SHA1},
+		{"v2 explicit SHA-1", "000eversion 2\n0017object-format=sha1\n0000", SHA1},
+		{"v2 explicit SHA-256", "000eversion 2\n0019object-format=sha256\n0000", SHA256},
+		{"unsupported format", "000eversion 2\n0016object-format=md5\n0000", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != http.MethodGet {
+					t.Errorf("unexpected request %s", r.Method)
+				}
+				respond(t, w, http.StatusOK, "application/x-git-upload-pack-advertisement", []byte(tc.body))
+			})
+			called := false
+			err := shared.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
+				called = true
+				got, err := s.ObjectFormat()
+				if got != tc.want || err != nil {
+					t.Fatalf("format = %q, %v, want %q", got, err, tc.want)
+				}
+				return nil
+			})
+			if tc.want == "" {
+				wantCode(t, err, CodeUnsupportedObjectFormat, 0, "")
+				if called {
+					t.Fatal("callback ran after failed discovery")
+				}
+			} else if err != nil || !called {
+				t.Fatalf("callback = %t, error = %v", called, err)
+			}
+			if requests.Load() != 1 {
+				t.Fatalf("requests = %d, want one discovery", requests.Load())
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		want ObjectFormat
+	}{
+		{"sha1", SHA1},
+		{"sha256", SHA256},
+	} {
+		t.Run("legacy "+tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				r.Header.Del("Git-Protocol")
+				backend.ServeHTTP(w, r)
+			})
+			var saved *Session
+			err := shared.WithSession(t.Context(), repo(server, tc.name), func(s *Session) error {
+				saved = s
+				got, err := s.ObjectFormat()
+				if got != tc.want || err != nil {
+					t.Fatalf("format = %q, %v, want %q", got, err, tc.want)
+				}
+				return nil
+			})
+			if err != nil || requests.Load() != 1 {
+				t.Fatalf("requests = %d, error = %v", requests.Load(), err)
+			}
+			if got, err := saved.ObjectFormat(); got != "" || !errors.Is(err, context.Canceled) {
+				t.Fatalf("expired session = %q, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestSessionRetriesListingAfterTransportFailure(t *testing.T) {
 	var failed atomic.Bool
 	server := serve(t, func(w http.ResponseWriter, r *http.Request) {

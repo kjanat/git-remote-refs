@@ -25,6 +25,7 @@ type gitWrapper struct {
 	fnRemoteDiscoveryRequest *host.ExportedFunc
 	fnRemoteFetchRequest     *host.ExportedFunc
 	fnRemoteListRequest      *host.ExportedFunc
+	fnRemoteObjectFormat     *host.ExportedFunc
 	fnRemoteRefs             *host.ExportedFunc
 	fnRemoteResolve          *host.ExportedFunc
 }
@@ -44,6 +45,7 @@ func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstan
 	w_.fnRemoteDiscoveryRequest = host.LookupExport(callee, "[method]remote.discovery-request")
 	w_.fnRemoteFetchRequest = host.LookupExport(callee, "[method]remote.fetch-request")
 	w_.fnRemoteListRequest = host.LookupExport(callee, "[method]remote.list-request")
+	w_.fnRemoteObjectFormat = host.LookupExport(callee, "[method]remote.object-format")
 	w_.fnRemoteRefs = host.LookupExport(callee, "[method]remote.refs")
 	w_.fnRemoteResolve = host.LookupExport(callee, "[method]remote.resolve")
 	return w_
@@ -418,6 +420,45 @@ func (d_ *remoteRemote) ListRequest(ctx context.Context, prefixes []string) (Res
 			},
 			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemResultOptionRequestError(ctx, caller, callee, d_.w.callerInst, d_.w, d_.w.fnRemoteListRequest.ResultType(0), uint32(stack[0])); err_ != nil {
+					return err_
+				} else {
+					resVal_ = v_
+				}
+				return nil
+			},
+		)
+		if callErr_ != nil {
+			return nil, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
+		}
+	}
+	return resVal_, nil
+}
+
+func (d_ *remoteRemote) ObjectFormat(ctx context.Context) (ResultObjectFormatError, error) {
+	var resVal_ ResultObjectFormatError
+	{
+		callErr_ := d_.w.fnRemoteObjectFormat.CallRaw(ctx, d_.w.callerInst,
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				{
+					tr_ := d_.w.fnRemoteObjectFormat.ParamType(0).(wacogo.TypeBorrow).ResourceType
+					callerH_, err_ := d_.h.bind(caller, d_.w.callerInst)
+					if err_ != nil {
+						return err_
+					}
+					srcH_, err_ := caller.LookupBorrowable(tr_, callerH_)
+					if err_ != nil {
+						return err_
+					}
+					dstH_, err_ := srcH_.LendTo(callee.TransferTarget(), callee.Task())
+					if err_ != nil {
+						return err_
+					}
+					stack[0] = uint64(dstH_.HandleID())
+				}
+				return nil
+			},
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				if v_, err_ := liftMemResultObjectFormatError(ctx, caller, callee, d_.w.callerInst, d_.w, d_.w.fnRemoteObjectFormat.ResultType(0), uint32(stack[0])); err_ != nil {
 					return err_
 				} else {
 					resVal_ = v_

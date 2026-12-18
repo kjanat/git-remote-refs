@@ -89,6 +89,13 @@ impl Host {
             .unwrap()
     }
 
+    fn object_format(&mut self, remote: ResourceAny) -> Result<ObjectFormat, Error> {
+        let git = self.bindings.kjanat_git_remote_refs_git();
+        git.remote()
+            .call_object_format(&mut self.store, remote)
+            .unwrap()
+    }
+
     fn advertisement(&mut self, remote: ResourceAny) -> Result<Option<RefList>, Error> {
         let git = self.bindings.kjanat_git_remote_refs_git();
         git.remote()
@@ -360,6 +367,7 @@ fn failed_discovery_invalidates_the_session() {
             assert!(host.refs(remote).is_err());
             assert!(host.resolve(remote, "main").is_err());
             assert!(host.advertisement(remote).is_err());
+            assert!(host.object_format(remote).is_err());
             assert!(host.list_request(remote, &[]).is_err());
             assert!(matches!(
                 host.fetch_request(remote, &["1".repeat(40)]),
@@ -601,6 +609,22 @@ fn keeps_non_utf8_bytes_and_commit_encoding() {
 }
 
 #[test]
+fn negotiated_format_does_not_require_listing() {
+    let mut host = Host::new();
+    for (name, expected) in [
+        ("sha1", ObjectFormat::Sha1),
+        ("sha256", ObjectFormat::Sha256),
+    ] {
+        for v2 in [false, true] {
+            let remote = host.discover(name, v2);
+            assert_eq!(host.object_format(remote), Ok(expected));
+            assert_eq!(host.list(remote, &[], v2).object_format, expected);
+            assert_eq!(host.object_format(remote), Ok(expected));
+        }
+    }
+}
+
+#[test]
 fn refuses_work_before_discovery() {
     let mut host = Host::new();
     let remote = host.remote(&url("sha1")).unwrap();
@@ -608,6 +632,7 @@ fn refuses_work_before_discovery() {
     let reply = packfile(&[]);
     let not_ready: Result<(), Error> = Err(Error::Protocol("discovery has not completed".into()));
     assert_eq!(host.advertisement(remote).map(|_| ()), not_ready);
+    assert_eq!(host.object_format(remote).map(|_| ()), not_ready);
     assert_eq!(host.refs(remote).map(|_| ()), not_ready);
     assert_eq!(host.resolve(remote, "main").map(|_| ()), not_ready);
     assert_eq!(host.list_request(remote, &[]).map(|_| ()), not_ready);
