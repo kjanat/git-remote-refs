@@ -1042,7 +1042,10 @@ func TestComponentFailures(t *testing.T) {
 		"advertisement": func(c *Client) error { _, err := c.ParseAdvertisement(ctx, []byte("0000")); return err },
 		"format": func(c *Client) error {
 			return c.WithSession(ctx, repo(v2, "sha1"), func(s *Session) error {
-				_, err := s.ObjectFormat()
+				format, err := s.ObjectFormat()
+				if err != nil && format != "" {
+					t.Errorf("ObjectFormat returned %q with error %v", format, err)
+				}
 				return err
 			})
 		},
@@ -1068,6 +1071,8 @@ func TestComponentFailures(t *testing.T) {
 		{"advertisement", "ParseAdvertisement", 1, nil, nil, unexpected},
 		{"format", "ObjectFormat", 1, nil, errInjected, ""},
 		{"format", "ObjectFormat", 1, nil, nil, unexpected},
+		{"format", "ObjectFormat", 1, git.ResultObjectFormatErrorOk{Value: git.ObjectFormat(2)}, nil, "invalid object-format discriminant 2"},
+		{"format", "ObjectFormat", 1, git.ResultObjectFormatErrorOk{Value: git.ObjectFormat(255)}, nil, "invalid object-format discriminant 255"},
 		{"format", "ObjectFormat", 1, git.ResultObjectFormatErrorErr{Value: git.ErrorUnsupportedObjectFormat{}}, nil, "unsupported-object-format"},
 		{"discovery", "Advertisement", 1, nil, errInjected, ""},
 		{"discovery", "Advertisement", 1, nil, nil, unexpected},

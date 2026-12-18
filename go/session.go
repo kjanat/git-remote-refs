@@ -101,7 +101,14 @@ func (s *Session) ObjectFormat() (ObjectFormat, error) {
 	}
 	switch r := result.(type) {
 	case git.ResultObjectFormatErrorOk:
-		return ObjectFormat(r.Value.String()), nil
+		switch r.Value {
+		case git.ObjectFormatSha1:
+			return SHA1, nil
+		case git.ObjectFormatSha256:
+			return SHA256, nil
+		default:
+			return "", &Error{Code: CodeUnsupportedObjectFormat, Detail: fmt.Sprintf("invalid object-format discriminant %d", r.Value)}
+		}
 	case git.ResultObjectFormatErrorErr:
 		return "", failure(r.Value)
 	}
