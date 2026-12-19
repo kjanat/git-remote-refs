@@ -1,0 +1,4 @@
+[deps]
+# Only the explicit npm ci step may write node_modules. Background tasks
+# such as browser:image can start before that step finishes.
+npm.auto = false

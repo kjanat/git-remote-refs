@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
 
       - uses: kjanat/mise-action@v6
-        with: { cache: true, cache_save: false }
+        with: { cache: true, cache_save: false, mise_env: ci }
 
       - name: Install nightly Rust and rustfmt
         run: rustup toolchain install nightly --no-self-update --profile minimal --component rustfmt
