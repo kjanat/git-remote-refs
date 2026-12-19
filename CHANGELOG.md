@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-19
+
 - Expose the discovered hash format through Go `Session.ObjectFormat()`, Rust `Discovery::object_format()`, and the component's `remote.object-format` method.
 - **Breaking:** When upgrading to this minor release, pin the Go module and external Wasm component to the same release and upgrade them together. The WIT package name is unchanged, but `LoadRuntime` rejects components missing `remote.object-format` even if you never call `ObjectFormat`. `NewRuntime` bundles a matching component.
 - Follow Git’s first `object-format` declaration when a server advertises several formats in protocol v0, v1 or v2.
@@ -72,7 +74,8 @@
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/kjanat/git-remote-refs/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/kjanat/git-remote-refs/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/kjanat/git-remote-refs/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/kjanat/git-remote-refs/compare/v0.3.1...v0.4.0

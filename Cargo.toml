@@ -27,7 +27,7 @@ resolver = "3"
 members  = [".", "bindings/*"]
 
 [workspace.package]
-version    = "0.5.1"
+version    = "0.5.2"
 authors    = ["Kaj Kowalski"]
 edition    = "2024"
 readme     = "README.md"
