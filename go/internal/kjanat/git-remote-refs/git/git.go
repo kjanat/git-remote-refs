@@ -31,7 +31,7 @@ type Git interface {
 // satisfying Remote can be wrapped with NewRemoteHandle to
 // produce a handle that crosses component boundaries.
 type Remote interface {
-	// Clears previous refs and capabilities even on failure. Outstanding listing replies become stale.
+	// Clears the previous format, refs and capabilities even on failure. Report transport failure with status zero and an empty body. Outstanding listing replies become stale.
 	AcceptDiscovery(ctx context.Context, response Response) (Result_Error, error)
 	// Verifies the pack and returns requested objects in input order alongside all decoded objects.
 	AcceptFetch(ctx context.Context, response Response, oids []string) (ResultFetchedError, error)
@@ -39,13 +39,13 @@ type Remote interface {
 	AcceptList(ctx context.Context, response Response) (Result_Error, error)
 	// Returns the original legacy listing, or none for protocol v2.
 	Advertisement(ctx context.Context) (ResultOptionRefListError, error)
-	// Builds the initial request for capabilities or legacy refs.
+	// Builds a request without changing the last accepted discovery. Allow one discovery in flight per remote.
 	DiscoveryRequest(ctx context.Context) (Request, error)
 	// Builds a shallow v2 request for the supplied full object IDs.
 	FetchRequest(ctx context.Context, oids []string) (ResultRequestError, error)
 	// Selects names matching any prefix, or all names for an empty list. Legacy results are ready immediately. Send the returned request for v2.
 	ListRequest(ctx context.Context, prefixes []string) (ResultOptionRequestError, error)
-	// Returns the negotiated hash format without listing refs.
+	// Reads the last accepted discovery without disturbing pending or completed listings.
 	ObjectFormat(ctx context.Context) (ResultObjectFormatError, error)
 	// Returns the current listing once it has completed successfully.
 	Refs(ctx context.Context) (ResultRefListError, error)

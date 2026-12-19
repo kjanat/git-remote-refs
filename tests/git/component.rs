@@ -410,7 +410,11 @@ fn invalidates_listings_on_new_requests_and_rediscovery() {
     ));
     assert_unavailable(&mut host);
 
-    let heads = host.list(remote, &["refs/heads/"], true);
+    let request = host.list_request(remote, &branches).unwrap().unwrap();
+    assert_eq!(host.object_format(remote), Ok(ObjectFormat::Sha1));
+    host.accept_list(remote, &send(&request, true)).unwrap();
+    assert_eq!(host.object_format(remote), Ok(ObjectFormat::Sha1));
+    let heads = host.refs(remote).unwrap();
     assert_eq!(heads.prefixes, Some(branches.clone()));
     assert!(get(&heads.refs, "refs/heads/main").is_some());
     assert!(get(&heads.refs, "refs/tags/annotated").is_none());
@@ -622,6 +626,36 @@ fn negotiated_format_does_not_require_listing() {
             assert_eq!(host.object_format(remote), Ok(expected));
         }
     }
+}
+
+#[test]
+fn format_tracks_accepted_discovery_on_the_same_remote() {
+    let mut host = Host::new();
+    let remote = host.discover("sha1", true);
+    let _request = host.discovery_request(remote);
+    assert_eq!(host.object_format(remote), Ok(ObjectFormat::Sha1));
+
+    let failed = Response {
+        status: 0,
+        content_type: None,
+        body: Vec::new(),
+    };
+    assert_eq!(host.accept_discovery(remote, &failed), Err(Error::Http(0)));
+    assert!(matches!(
+        host.object_format(remote),
+        Err(Error::Protocol(_))
+    ));
+
+    let retry = host.discovery_request(remote);
+    let mut reply = send(&retry, true);
+    reply.body = b"000eversion 2\n0019object-format=sha256\n0000".to_vec();
+    host.accept_discovery(remote, &reply).unwrap();
+    assert_eq!(host.object_format(remote), Ok(ObjectFormat::Sha256));
+
+    let request = host.discovery_request(remote);
+    host.accept_discovery(remote, &send(&request, true))
+        .unwrap();
+    assert_eq!(host.object_format(remote), Ok(ObjectFormat::Sha1));
 }
 
 #[test]

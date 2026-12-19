@@ -3,7 +3,8 @@
 ## [Unreleased]
 
 - Expose the discovered hash format through Go `Session.ObjectFormat()`, Rust `Discovery::object_format()`, and the component's `remote.object-format` method.
-- **Breaking:** Go `LoadRuntime` now requires external Wasm components to export `remote.object-format`. Rebuild older components or use the bundled component.
+- **Breaking:** When upgrading to this minor release, pin the Go module and external Wasm component to the same release and upgrade them together. The WIT package name is unchanged, but `LoadRuntime` rejects components missing `remote.object-format` even if you never call `ObjectFormat`. `NewRuntime` bundles a matching component.
+- Follow Git’s first `object-format` declaration when a server advertises several formats in protocol v0, v1 or v2.
 - Upgrade wacogo and `wacogo-witgen` to v0.7.1. The generated Go bindings now reject invalid enum values for object formats, object kinds, and HTTP methods.
 
 ## [0.5.1] - 2026-12-17

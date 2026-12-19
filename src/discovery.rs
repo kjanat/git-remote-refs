@@ -41,7 +41,8 @@ impl Capabilities {
         self.format
     }
 
-    /// Returns the advertised value. A flag has value `Some(None)`, and an absent key returns `None`.
+    /// Returns the first value for `object-format` and the last for other capabilities.
+    /// A flag has value `Some(None)`, and an absent key returns `None`.
     pub fn get(&self, key: &str) -> Option<Option<&str>> {
         self.entries.get(key).map(Option::as_deref)
     }
@@ -104,16 +105,21 @@ fn parse_capabilities(reader: &mut Reader) -> Result<Capabilities, Error> {
         let line =
             core::str::from_utf8(line).map_err(|_| Error::Protocol("capability is not UTF-8"))?;
         let (key, value) = match line.split_once('=') {
-            Some((key, value)) => (key, Some(String::from(value))),
+            Some((key, value)) => (key, Some(value)),
             None => (line, None),
         };
         if key == "object-format" {
+            // Git uses the first format for the advertised refs and the client's reply.
+            if capabilities.entries.contains_key(key) {
+                continue;
+            }
             capabilities.format = value
-                .as_deref()
                 .and_then(|name| ObjectFormat::from_name(name.as_bytes()))
                 .ok_or(Error::UnsupportedObjectFormat)?;
         }
-        capabilities.entries.insert(key.into(), value);
+        capabilities
+            .entries
+            .insert(key.into(), value.map(String::from));
     }
     if !reader.is_empty() {
         return Err(Error::Protocol("unexpected data after flush"));
@@ -154,6 +160,71 @@ mod tests {
         assert_eq!(parse_body(&versioned).unwrap(), Discovery::V0(list.clone()));
         assert_eq!(parse_advertisement(record), Ok(list));
         assert!(parse_advertisement(GITHUB_V2).is_err());
+    }
+
+    fn repeated_formats(version: u8, first: &str, second: &str) -> Result<Discovery, Error> {
+        let mut writer = Writer::default();
+        if version != 0 {
+            writer.line(&format!("version {version}"))?;
+        }
+        if version == 2 {
+            writer.line(&format!("object-format={first}"))?;
+            writer.line("ls-refs")?;
+            writer.line(&format!("object-format={second}"))?;
+        } else {
+            let oid = "1".repeat(if first == "sha256" { 64 } else { 40 });
+            writer.line(&format!(
+                "{oid} HEAD\0object-format={first} symref=HEAD:refs/heads/main object-format={second}"
+            ))?;
+        }
+        writer.flush();
+        parse_body(&writer.finish())
+    }
+
+    #[test]
+    fn first_object_format_controls_ref_width_and_v2_requests() {
+        let remote = crate::Remote::new("https://example.com/repo.git").unwrap();
+        for (first, second) in [
+            (ObjectFormat::Sha1, "sha256"),
+            (ObjectFormat::Sha256, "sha1"),
+            (ObjectFormat::Sha256, "unknown"),
+        ] {
+            for version in [0, 1] {
+                let Discovery::V0(refs) = repeated_formats(version, first.name(), second).unwrap()
+                else {
+                    panic!("expected a legacy advertisement");
+                };
+                assert_eq!(refs.format, first);
+                assert_eq!(
+                    refs.get("HEAD").unwrap().symref_target.as_deref(),
+                    Some("refs/heads/main")
+                );
+            }
+
+            let Discovery::V2(caps) = repeated_formats(2, first.name(), second).unwrap() else {
+                panic!("expected v2");
+            };
+            assert_eq!(caps.object_format(), first);
+            assert_eq!(caps.get("object-format"), Some(Some(first.name())));
+            let request = remote.ls_refs_request(&caps, &[]).unwrap();
+            let mut reader = Reader::new(&request.body);
+            assert_eq!(reader.line().unwrap(), Some(b"command=ls-refs".as_slice()));
+            assert_eq!(
+                reader.line().unwrap(),
+                Some(format!("object-format={}", first.name()).as_bytes())
+            );
+            assert_eq!(reader.read().unwrap(), Packet::Delim);
+        }
+    }
+
+    #[test]
+    fn unsupported_first_format_does_not_fall_back() {
+        for version in 0..=2 {
+            assert_eq!(
+                repeated_formats(version, "unknown", "sha1"),
+                Err(Error::UnsupportedObjectFormat)
+            );
+        }
     }
 
     #[test]
