@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
 - Go `LoadReleaseRuntime` checks the SHA-256 digest of an external component against the one bundled with the Go module. `LoadRuntime` still accepts compatible custom builds.
 - JavaScript hosts can use `bindRemote` from `git-remote-refs/host` to prevent overlapping requests and late callbacks from consuming a retry.
 - Fetch replies with requested IDs in a different format from the current discovery now fail with `unsupported-object-format` before pack decoding.
@@ -78,7 +80,8 @@
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/kjanat/git-remote-refs/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/kjanat/git-remote-refs/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/kjanat/git-remote-refs/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/kjanat/git-remote-refs/compare/v0.4.0...v0.5.0
