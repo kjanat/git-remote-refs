@@ -31,6 +31,10 @@
 			"deno": "./dist/native.js",
 			"default": "./dist/index.js"
 		},
+		"./host": {
+			"types": "./dist/host.d.ts",
+			"default": "./dist/host.js"
+		},
 		"./package.json": "./package.json",
 		"./wasm": "./dist/wasm/git_remote_refs_wasm_bg.wasm"
 	},

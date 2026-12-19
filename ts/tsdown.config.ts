@@ -3,6 +3,7 @@ import { defineConfig } from 'tsdown';
 export default defineConfig({
 	entry: [
 		'index.ts',
+		'host.ts',
 		'native.ts',
 		'workerd.ts',
 		'source-phase-wasm.ts',
@@ -19,7 +20,7 @@ export default defineConfig({
 		neverBundle: [/^\.\/wasm\//, /^node:/, 'git-remote-refs/package.json'],
 	},
 	dts: {
-		entry: ['index.ts', 'native.ts', 'workerd.ts'],
+		entry: ['index.ts', 'host.ts', 'native.ts', 'workerd.ts'],
 		generator: 'tsrs',
 		tsrs: { runExternalCode: true },
 	},

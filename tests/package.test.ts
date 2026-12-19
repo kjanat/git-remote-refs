@@ -543,6 +543,8 @@ console.log(JSON.stringify(await probe()));
 			join(directory, 'consumer.ts'),
 			`
 import { init, getRef, type InitArgument, type RemoteOptions, type Ref, type RefList, type Resolution, type GitObject } from 'git-remote-refs';
+import { bindRemote } from 'git-remote-refs/host';
+export { bindRemote };
 const options: RemoteOptions = {};
 const argument: InitArgument = undefined;
 const reference: Ref | undefined = await getRef('https://github.com/example/repo.git', 'HEAD', options);

@@ -33,9 +33,9 @@ type Git interface {
 type Remote interface {
 	// Clears the previous format, refs and capabilities even on failure. Report transport failure with status zero and an empty body. Outstanding listing replies become stale.
 	AcceptDiscovery(ctx context.Context, response Response) (Result_Error, error)
-	// Verifies the pack and returns requested objects in input order alongside all decoded objects.
+	// Uses the current discovery. Finish or discard fetches before rediscovery. Returns requested objects in input order alongside all decoded objects.
 	AcceptFetch(ctx context.Context, response Response, oids []string) (ResultFetchedError, error)
-	// Finish each v2 request once before starting another. Report transport failure with status zero and an empty body.
+	// Complete each v2 request once. After reporting failure with status zero and an empty body, suppress late callbacks even if a retry has started.
 	AcceptList(ctx context.Context, response Response) (Result_Error, error)
 	// Returns the original legacy listing, or none for protocol v2.
 	Advertisement(ctx context.Context) (ResultOptionRefListError, error)

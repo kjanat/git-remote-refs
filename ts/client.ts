@@ -1,3 +1,4 @@
+import { bindRemote } from './host.ts';
 import type {
 	default as initWasm,
 	Fetched,
@@ -49,7 +50,7 @@ export interface Peeled {
 export type InitArgument = Parameters<typeof initWasm>[0];
 
 type Reply = [status: number, contentType: string | null, body: Uint8Array];
-type Exchange = (request: GitRequest) => Promise<Reply>;
+type Exchanges = ReturnType<typeof bindRemote<GitRequest, Reply, RefList, Fetched>>;
 
 const MAX_TAG_CHAIN = 16;
 const DEFAULT_MAX_RESPONSE_BYTES = 264 * 1024 * 1024;
@@ -186,7 +187,7 @@ export function createClient(
 	async function session<T>(
 		repository: string | URL,
 		options: RemoteOptions | undefined,
-		work: (remote: Remote, exchange: Exchange) => Promise<T>,
+		work: (remote: Remote, exchange: Exchanges) => Promise<T>,
 	): Promise<T> {
 		const {
 			fetch = globalThis.fetch,
@@ -201,7 +202,7 @@ export function createClient(
 		}
 		await init();
 		const remote = new Remote(String(repository));
-		const exchange: Exchange = async (request) => {
+		const send = async (request: GitRequest): Promise<Reply> => {
 			const response = await fetch(request.url, {
 				method: request.method,
 				headers: request.headers,
@@ -215,39 +216,19 @@ export function createClient(
 			];
 		};
 		try {
-			remote.acceptDiscovery(...(await exchange(remote.discoveryRequest())));
+			const exchange = bindRemote<GitRequest, Reply, RefList, Fetched>(remote, send, [0, null, new Uint8Array()]);
+			await exchange.discover();
 			return await work(remote, exchange);
 		} finally {
 			remote.free();
 		}
 	}
 
-	async function list(
-		remote: Remote,
-		exchange: Exchange,
-		prefixes: string[],
-	): Promise<RefList> {
-		const request = remote.listRequest(prefixes);
-		if (request !== undefined) remote.acceptList(...(await exchange(request)));
-		return remote.refs();
-	}
-
-	async function fetchObjects(
-		remote: Remote,
-		exchange: Exchange,
-		oids: string[],
-	): Promise<Fetched> {
-		return remote.acceptFetch(
-			...(await exchange(remote.fetchRequest(oids))),
-			oids,
-		);
-	}
-
 	function listRefs(
 		repository: string | URL,
 		options?: ListRefsOptions,
 	): Promise<RefList> {
-		return session(repository, options, (remote, exchange) => list(remote, exchange, options?.prefixes ?? []));
+		return session(repository, options, (_, exchange) => exchange.list(options?.prefixes ?? []));
 	}
 
 	function getRef(
@@ -258,16 +239,16 @@ export function createClient(
 		return session(
 			repository,
 			options,
-			async (remote, exchange) => (await list(remote, exchange, [name])).refs.get(name),
+			async (_, exchange) => (await exchange.list([name])).refs.get(name),
 		);
 	}
 
 	async function resolveName(
 		remote: Remote,
-		exchange: Exchange,
+		exchange: Exchanges,
 		name: string,
 	): Promise<Resolution> {
-		await list(remote, exchange, candidates(name));
+		await exchange.list(candidates(name));
 		return remote.resolve(name);
 	}
 
@@ -293,7 +274,7 @@ export function createClient(
 			const oid = resolution.kind === 'ref' ? resolution.ref.oid : resolution.oid;
 			const {
 				wanted: [object],
-			} = await fetchObjects(remote, exchange, [oid]);
+			} = await exchange.fetch([oid]);
 			return { resolution, object };
 		});
 	}
@@ -303,17 +284,16 @@ export function createClient(
 		oid: string,
 		options?: RemoteOptions,
 	): Promise<GitObject> {
-		return session(repository, options, async (remote, exchange) => {
+		return session(repository, options, async (_, exchange) => {
 			const {
 				wanted: [object],
-			} = await fetchObjects(remote, exchange, [oid]);
+			} = await exchange.fetch([oid]);
 			return object;
 		});
 	}
 
 	async function followTags(
-		remote: Remote,
-		exchange: Exchange,
+		exchange: Exchanges,
 		oid: string,
 	): Promise<Peeled> {
 		const objects = peelCache();
@@ -321,7 +301,7 @@ export function createClient(
 		while (chain.length < MAX_TAG_CHAIN) {
 			let object = objects.get(oid);
 			if (!object) {
-				const pack = await fetchObjects(remote, exchange, [oid]);
+				const pack = await exchange.fetch([oid]);
 				objects.add(pack.objects);
 				object = pack.wanted[0];
 			}
@@ -344,7 +324,7 @@ export function createClient(
 		oid: string,
 		options?: RemoteOptions,
 	): Promise<Peeled> {
-		return session(repository, options, (remote, exchange) => followTags(remote, exchange, oid));
+		return session(repository, options, (_, exchange) => followTags(exchange, oid));
 	}
 
 	function lookup<T>(
@@ -362,14 +342,14 @@ export function createClient(
 			if (oid) {
 				resolution = { kind: 'object', oid, refs: [] };
 			} else if (name === 'HEAD' || name.startsWith('refs/')) {
-				const ref = (await list(remote, exchange, [name])).refs.get(name);
+				const ref = (await exchange.list([name])).refs.get(name);
 				resolution = ref
 					? { kind: 'ref', name, ref, others: [] }
 					: { kind: 'not-found' };
 			} else {
 				resolution = await resolveName(remote, exchange, name);
 			}
-			return use(resolution, (oid) => followTags(remote, exchange, oid));
+			return use(resolution, (oid) => followTags(exchange, oid));
 		});
 	}
 

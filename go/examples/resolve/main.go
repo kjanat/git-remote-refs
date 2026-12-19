@@ -37,7 +37,7 @@ func resolve(path, spec string) (err error) {
 	ctx := context.Background()
 	engine := wacogo.NewEngine(ctx, wacogo.WithAsync())
 	defer func() { err = errors.Join(err, engine.Close(ctx)) }()
-	runtime, err := refs.LoadRuntime(ctx, engine, wasm)
+	runtime, err := refs.LoadReleaseRuntime(ctx, engine, wasm)
 	if err != nil {
 		return err
 	}

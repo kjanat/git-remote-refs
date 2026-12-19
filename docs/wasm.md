@@ -1,6 +1,6 @@
 # WebAssembly component
 
-Download [git-remote-refs.component.wasm](https://github.com/kjanat/git-remote-refs/releases/latest/download/git-remote-refs.component.wasm) or choose a [specific release](https://github.com/kjanat/git-remote-refs/releases). For the npm package and its WebAssembly loader, see [JavaScript](javascript.md#runtime-setup).
+Download `git-remote-refs.component.wasm` from a [specific release](https://github.com/kjanat/git-remote-refs/releases). Pin its SHA-256 digest alongside your host version. For the npm package and its WebAssembly loader, see [JavaScript](javascript.md#runtime-setup).
 
 The component exports `kjanat:git-remote-refs/git` and has no imports. The [WIT file](../bindings/component/wit/world.wit) defines the exported world `git-remote-refs` and the matching `host` world for generating host bindings.
 
@@ -8,7 +8,7 @@ The component exports `kjanat:git-remote-refs/git` and has no imports. The [WIT 
 
 Run the [example host](../go/examples/resolve/main.go) from the repository root.
 Use the component shipped with your Go module version.
-`LoadRuntime` checks the interface when it loads the file.
+`LoadReleaseRuntime` checks the SHA-256 digest against the component embedded in that module, then checks the interface. CI tests both orders of repeated `object-format` declarations against the file staged for release. To repeat that check from the matching checkout, run `GIT_REMOTE_REFS_COMPONENT=/absolute/path/to/component.wasm go test -count=1 -run '^TestReleaseComponent$' ./go`.
 
 ```sh
 go run ./go/examples/resolve ./go/git-remote-refs.wasm kjanat/actionlint@v1.17.1
@@ -16,7 +16,7 @@ go run ./go/examples/resolve ./go/git-remote-refs.wasm kjanat/actionlint@v1.17.1
 
 The host loads the file into a wacogo engine with `WithAsync()`. It opens one Git session, resolves `v1.17.1` to the annotated tag and fetches its chain. It checks that the target is a commit before printing `220b76cfa568e00ed8b3c476898f849a722b88e2`. The host supplies HTTP. The component still has a synchronous Git interface.
 
-Use `LoadRuntime(ctx, engine, reader)` when the host already owns an engine, including a host running WASI Preview 3 guests. Close the Git runtime before the engine. Other guests keep their own imports and lifetimes. For the embedded component with a private engine, use `NewRuntime(ctx)`.
+Both Go loaders accept a caller-owned engine, including one running WASI Preview 3 guests. For a trusted custom build, `LoadRuntime(ctx, engine, reader)` checks interface compatibility only. Close the Git runtime before the engine. Other guests keep their own imports and lifetimes. For the embedded component with a private engine, use `NewRuntime(ctx)`.
 
 ## Connect the host
 
@@ -35,15 +35,33 @@ Every `accept-discovery` call clears the previous format, refs and capabilities 
 
 After discovery, `advertisement()` returns the complete v0 ref list or `none` on v2. Reading it leaves both the current filtered list and any pending listing request intact.
 
-Each remote accepts one v2 listing at a time. Finish it with one `accept-list` call.
-If the transport fails, send status zero and an empty body.
-The call returns an error and releases the slot for a retry.
+Give each request a single completion callback. For a v2 listing, call `accept-list` exactly once. A timeout reported with status zero and an empty body completes that operation even though the call returns an error. Suppress any later callback for that request, including after a retry starts. Otherwise the late reply can consume the retry’s slot.
 
 If you accept a discovery response while a listing is in flight, finish that listing with `accept-list` before starting another. The remote rejects the stale reply. These rules also apply to the JavaScript Wasm binding.
+
+Finish or discard outstanding fetches before accepting rediscovery. `accept-fetch` uses the current capabilities. A change of format invalidates the old IDs. Even when the format stays the same, only the host can identify a reply from a previous discovery. Drop discarded replies without calling `accept-fetch`.
 
 Reuse the remote for subsequent calls to the same repository and release it when finished.
 If you already know the object IDs, go straight from discovery to fetch.
 See [server requirements](protocol.md#server-requirements).
+
+### Serialize exchanges in a JavaScript host
+
+Use `bindRemote` from `git-remote-refs/host` for all HTTP operations on the same handle. It rejects overlapping operations. Return a fresh promise for each request and reject it on cancellation or timeout. Only the first settlement reaches the binding. Use separate handles for concurrent work.
+
+For a [Jco](#use-the-component-from-javascript) remote, `send` below is your transport. It receives a WIT request and resolves to a WIT response record. The arrays hold the arguments to the binding’s `accept` methods.
+
+```js
+import { bindRemote } from 'git-remote-refs/host';
+
+const host = bindRemote(remote, async request => [await send(request)], [
+  { status: 0, body: new Uint8Array() },
+]);
+await host.discover();
+const heads = await host.list(['refs/heads/']);
+```
+
+For wasm-bindgen, return `[status, contentType, body]` and pass `[0, null, new Uint8Array()]` as the third argument. `host.fetch(oids)` keeps the requested IDs with the reply. Avoid mixing these operations with direct `accept*` calls.
 
 ## Read the result
 

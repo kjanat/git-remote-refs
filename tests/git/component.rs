@@ -646,16 +646,56 @@ fn format_tracks_accepted_discovery_on_the_same_remote() {
         Err(Error::Protocol(_))
     ));
 
-    let retry = host.discovery_request(remote);
-    let mut reply = send(&retry, true);
-    reply.body = b"000eversion 2\n0019object-format=sha256\n0000".to_vec();
-    host.accept_discovery(remote, &reply).unwrap();
+    // Route the same handle to a repository that now serves SHA-256.
+    let mut retry = host.discovery_request(remote);
+    retry.url = retry.url.replace("sha1.git", "sha256.git");
+    host.accept_discovery(remote, &send(&retry, true)).unwrap();
     assert_eq!(host.object_format(remote), Ok(ObjectFormat::Sha256));
+
+    let prefixes = vec!["refs/heads/main".into()];
+    let mut request = host.list_request(remote, &prefixes).unwrap().unwrap();
+    let body = std::str::from_utf8(&request.body).unwrap();
+    assert!(body.contains("object-format=sha256\n"));
+    assert!(!body.contains("object-format=sha1\n"));
+    assert!(body.contains("ref-prefix refs/heads/main\n"));
+    request.url = request.url.replace("sha1.git", "sha256.git");
+    let mut reply = send(&request, true);
+    // A server may ignore ref-prefix. Add a real, out-of-scope SHA-256 tag.
+    assert!(reply.body.ends_with(b"0000"));
+    reply.body.truncate(reply.body.len() - 4);
+    reply.body.extend(pkt(
+        format!("{} refs/tags/light\n", rev("sha256", "light")).as_bytes()
+    ));
+    reply.body.extend_from_slice(b"0000");
+    host.accept_list(remote, &reply).unwrap();
+    let list = host.refs(remote).unwrap();
+    assert_eq!(list.object_format, ObjectFormat::Sha256);
+    assert_eq!(list.prefixes, Some(prefixes));
+    assert_eq!(names(&list.refs), ["refs/heads/main"]);
+    assert_eq!(list.refs[0].1.oid, rev("sha256", "main"));
 
     let request = host.discovery_request(remote);
     host.accept_discovery(remote, &send(&request, true))
         .unwrap();
     assert_eq!(host.object_format(remote), Ok(ObjectFormat::Sha1));
+}
+
+#[test]
+fn rejects_a_fetch_from_an_old_format_before_decoding_the_pack() {
+    let mut host = Host::new();
+    let remote = host.discover("sha1", true);
+    let wants = [rev("sha1", "main")];
+    let request = host.fetch_request(remote, &wants).unwrap();
+    let reply = send(&request, true);
+
+    let mut discovery = host.discovery_request(remote);
+    discovery.url = discovery.url.replace("sha1.git", "sha256.git");
+    host.accept_discovery(remote, &send(&discovery, true))
+        .unwrap();
+    assert_eq!(
+        host.accept_fetch(remote, &reply, &wants),
+        Err(Error::UnsupportedObjectFormat)
+    );
 }
 
 #[test]

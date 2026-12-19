@@ -2,10 +2,14 @@
 
 ## [Unreleased]
 
+- Go `LoadReleaseRuntime` checks the SHA-256 digest of an external component against the one bundled with the Go module. `LoadRuntime` still accepts compatible custom builds.
+- JavaScript hosts can use `bindRemote` from `git-remote-refs/host` to prevent overlapping requests and late callbacks from consuming a retry.
+- Fetch replies with requested IDs in a different format from the current discovery now fail with `unsupported-object-format` before pack decoding.
+
 ## [0.5.2] - 2026-12-19
 
 - Expose the discovered hash format through Go `Session.ObjectFormat()`, Rust `Discovery::object_format()`, and the component's `remote.object-format` method.
-- **Breaking:** When upgrading to this minor release, pin the Go module and external Wasm component to the same release and upgrade them together. The WIT package name is unchanged, but `LoadRuntime` rejects components missing `remote.object-format` even if you never call `ObjectFormat`. `NewRuntime` bundles a matching component.
+- **Breaking for external Wasm users:** Pin both the Go module and the component to v0.5.2 when upgrading to this patch release. The WIT package name is unchanged, but `LoadRuntime` rejects components missing `remote.object-format` even if you never call `ObjectFormat`. `NewRuntime` bundles a matching component.
 - Follow Git’s first `object-format` declaration when a server advertises several formats in protocol v0, v1 or v2.
 - Upgrade wacogo and `wacogo-witgen` to v0.7.1. The generated Go bindings now reject invalid enum values for object formats, object kinds, and HTTP methods.
 

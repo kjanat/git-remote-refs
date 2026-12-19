@@ -1,7 +1,7 @@
 (module
   (import "cm32p2|_ex_kjanat:git-remote-refs/git" "remote_new" (func $new (param i32) (result i32)))
   (memory (export "cm32p2_memory") 1)
-  ;; The only allocation is the constructor's URL.
+  ;; Scratch space for the constructor URL or the empty discovery response.
   (func (export "cm32p2_realloc") (param i32 i32 i32 i32) (result i32) i32.const 128)
   (func (export "cm32p2|kjanat:git-remote-refs/git|[constructor]remote") (param i32 i32) (result i32)
     (i32.store (i32.const 4) (call $new (i32.const 1)))
@@ -13,9 +13,16 @@
     (i32.store8 (i32.const 20) (i32.const 2))
     (i32.const 16))
 
+  (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.discovery-request") (param i32) (result i32)
+    ;; GET with a static URL, no headers and no body. The test intercepts the request.
+    (i32.store (i32.const 36) (i32.const 512))
+    (i32.store (i32.const 40) (i32.const 24))
+    (i32.const 32))
+  (data (i32.const 512) "https://example.com/repo")
+  (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.accept-discovery") (param i32 i32 i32 i32 i32 i32 i32) (result i32)
+    (i32.const 80)) ;; ok(())
+
   ;; Satisfy the rest of the WIT contract so LoadRuntime checks the actual interface.
-  (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.discovery-request") (param i32) (result i32) unreachable)
-  (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.accept-discovery") (param i32 i32 i32 i32 i32 i32 i32) (result i32) unreachable)
   (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.advertisement") (param i32) (result i32) unreachable)
   (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.list-request") (param i32 i32 i32) (result i32) unreachable)
   (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.accept-list") (param i32 i32 i32 i32 i32 i32 i32) (result i32) unreachable)

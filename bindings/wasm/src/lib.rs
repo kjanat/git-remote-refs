@@ -411,7 +411,7 @@ impl JsRemote {
             .transpose()
     }
 
-    /// Consumes the pending listing response. Start a new listing to retry after an error.
+    /// Completes one listing. Suppress late callbacks after reporting transport failure, including during retries.
     #[wasm_bindgen(js_name = acceptList)]
     pub fn accept_list(
         &mut self,
@@ -455,7 +455,7 @@ impl JsRemote {
         ts(&GitRequest::from(request))
     }
 
-    /// Verifies a fetch response and returns the requested objects in input order along with the decoded pack.
+    /// Uses the current discovery. Finish or discard fetches before rediscovery. Returns the requested objects in input order along with the decoded pack.
     #[wasm_bindgen(js_name = acceptFetch)]
     pub fn accept_fetch(
         &self,

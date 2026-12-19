@@ -3,6 +3,7 @@ package gitremoterefs
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -58,6 +59,8 @@ func NewRuntime(ctx context.Context) (*Runtime, error) {
 
 // LoadRuntime loads a trusted git-remote-refs component into a caller-owned
 // engine and checks its exports against the Go bindings' WIT interface.
+// This checks interface compatibility only. Use LoadReleaseRuntime to verify
+// an external artifact against the component pinned by this Go module.
 // An async host can share its engine with other Preview 3 components.
 // Close the runtime before closing the engine. The caller owns the reader.
 func LoadRuntime(ctx context.Context, engine *wacogo.Engine, wasm io.Reader) (*Runtime, error) {
@@ -68,6 +71,27 @@ func LoadRuntime(ctx context.Context, engine *wacogo.Engine, wasm io.Reader) (*R
 		return nil, errors.New("git-remote-refs: missing engine or component")
 	}
 	return loadRuntime(ctx, engine, wasm, false)
+}
+
+// LoadReleaseRuntime verifies that wasm matches this Go module's embedded
+// component before loading it on a caller-owned engine. As with LoadRuntime,
+// the caller owns the reader and must close the runtime before the engine.
+func LoadReleaseRuntime(ctx context.Context, engine *wacogo.Engine, wasm io.Reader) (*Runtime, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if engine == nil || wasm == nil {
+		return nil, errors.New("git-remote-refs: missing engine or component")
+	}
+	// Bound the read and load the same bytes we checked, even for a mutable file.
+	data, err := io.ReadAll(io.LimitReader(wasm, int64(len(component))+1))
+	if err != nil {
+		return nil, fmt.Errorf("git-remote-refs: read release component: %w", err)
+	}
+	if want := sha256.Sum256(component); len(data) != len(component) || sha256.Sum256(data) != want {
+		return nil, fmt.Errorf("git-remote-refs: component does not match this Go module (expected SHA-256 %x)", want)
+	}
+	return LoadRuntime(ctx, engine, bytes.NewReader(data))
 }
 
 func loadRuntime(ctx context.Context, engine *wacogo.Engine, wasm io.Reader, ownsEngine bool) (*Runtime, error) {

@@ -189,6 +189,9 @@ jobs:
           path: packages
           merge-multiple: true
 
+      - name: Verify the release component matches the pinned Go module
+        run: cmp go/git-remote-refs.wasm packages/git-remote-refs.component.wasm
+
       # Keep verification inline so releases can resume from older source commits.
       - name: Verify the public npm download and signed provenance
         timeout-minutes: 10

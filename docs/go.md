@@ -119,6 +119,8 @@ defer client.Close(context.WithoutCancel(ctx))
 
 Each client keeps its own HTTP configuration. The response limit applies to each successful HTTP response and defaults to 264 MiB. Closing a borrowed client leaves other clients usable. The caller owns the HTTP clients. The standalone `New` and `NewWithOptions` constructors create a private runtime that `Client.Close` releases.
 
-When you supply a trusted component and your own wacogo engine, `LoadRuntime` checks the required exports and their types up front. It accepts additional exports and leaves your engine usable if the component fails validation. Pin the Go module and external Wasm component to the same release and upgrade them together. The WIT package name is unchanged. Even if you never call `ObjectFormat`, `LoadRuntime` rejects components that lack `remote.object-format`.
+For an external release artifact, pin the Go module and the Wasm file to the same release. `LoadReleaseRuntime(ctx, engine, reader)` verifies the file’s SHA-256 digest against the component embedded in your pinned Go module before loading it. A mismatch leaves the caller’s engine usable.
+
+Use `LoadRuntime` for a trusted custom build. It checks the required exports and their types and accepts additional exports. An older build with the same interface can still negotiate the wrong object format. Pin its digest separately and test both orders of repeated `object-format` declarations before deploying. Both loaders require `remote.object-format` even if you never call `ObjectFormat`.
 
 The example runs synchronously. In a concurrent service, stop accepting work, wait for every operation and `WithSession` callback to return, then close the clients and finally the runtime. If you supplied an engine to `LoadRuntime`, close it last. Give one owner responsibility for shutdown. `Runtime.Close` starts teardown immediately, and a second call can return while the first is still running.
