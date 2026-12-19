@@ -152,6 +152,7 @@ pub(crate) fn parse_v0(reader: &mut Reader) -> Result<RefList, Error> {
             if !first {
                 return Err(Error::Protocol("unexpected capability list"));
             }
+            let mut format_seen = false;
             for capability in capabilities.split(|&byte| byte == b' ') {
                 if let Some(pair) = capability.strip_prefix(b"symref=") {
                     let colon = pair
@@ -165,7 +166,9 @@ pub(crate) fn parse_v0(reader: &mut Reader) -> Result<RefList, Error> {
                     }
                     symrefs.insert(name, target);
                 }
-                if let Some(name) = capability.strip_prefix(b"object-format=") {
+                // Only the first object-format determines the width of advertised IDs.
+                if !format_seen && let Some(name) = capability.strip_prefix(b"object-format=") {
+                    format_seen = true;
                     list.format =
                         ObjectFormat::from_name(name).ok_or(Error::UnsupportedObjectFormat)?;
                 }

@@ -29,7 +29,9 @@ The component constructs Git requests. Your host sends each request using the su
 | Resolve  | Read `refs()` for exact names. For a short name, use `candidates(name)` as the listing prefixes and then call `resolve(name)`.                      |
 | Fetch    | Send `fetch-request(oids)` and pass the response and the same IDs to `accept-fetch`.                                                                |
 
-After discovery, `object-format()` returns the negotiated hash format without listing refs. Hosts that require this method must use a component that exports it.
+Keep only one discovery in flight per remote. Replies carry no request ID, so a late response can overwrite a newer one. `discovery-request()` only builds a request. Until you call `accept-discovery`, `object-format()` still reads the last accepted discovery. Reading the format leaves pending and completed listings intact.
+
+Every `accept-discovery` call clears the previous format, refs and capabilities before parsing the response. If the transport fails, call `accept-discovery` with status `0`, no content type and an empty body. Expect an error. The format stays unavailable until discovery succeeds again. In JavaScript, use `acceptDiscovery(0, undefined, new Uint8Array())`.
 
 After discovery, `advertisement()` returns the complete v0 ref list or `none` on v2. Reading it leaves both the current filtered list and any pending listing request intact.
 
@@ -37,15 +39,15 @@ Each remote accepts one v2 listing at a time. Finish it with one `accept-list` c
 If the transport fails, send status zero and an empty body.
 The call returns an error and releases the slot for a retry.
 
-Every `accept-discovery` call invalidates previous refs and capabilities.
-If discovery fails, retry it. If a listing was in flight, finish it before starting another.
-The remote rejects the old reply. These rules also apply to the JavaScript Wasm binding.
+If you accept a discovery response while a listing is in flight, finish that listing with `accept-list` before starting another. The remote rejects the stale reply. These rules also apply to the JavaScript Wasm binding.
 
 Reuse the remote for subsequent calls to the same repository and release it when finished.
 If you already know the object IDs, go straight from discovery to fetch.
 See [server requirements](protocol.md#server-requirements).
 
 ## Read the result
+
+A malformed Wasm result can fail during decoding. For example, an invalid `object-format` enum value causes a call error before Go receives a typed result. This differs from `unsupported-object-format`, which reports an unsupported format advertised by a Git server.
 
 `fetched.wanted` contains the exact objects in input order. `fetched.objects` pairs object IDs with all decoded objects, including any tag targets the server included. For an annotated tag, look up its `target` in those pairs before requesting another object.
 

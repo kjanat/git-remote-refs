@@ -10,6 +10,8 @@ Use the repository’s HTTP or HTTPS clone URL, such as `https://github.com/kjan
 | Filter by prefix | The client filters the advertisement locally.            | The client sends the prefixes and filters the response locally. |
 | Fetch objects    | Unavailable.                                             | Requires `fetch` with shallow support.                          |
 
+If a server advertises several [`object-format` capabilities](https://git-scm.com/docs/gitprotocol-capabilities#_object_format), the first determines the width of ref IDs in protocol v0 and v1 and the format sent in v2 requests. Discovery fails if the first value is unsupported. With no declaration, the format defaults to SHA-1.
+
 A prefix such as `refs/tags/v1` also matches `refs/tags/v10`. A v2 server can return refs outside the requested prefixes. The client includes refs and unborn refs that match any requested prefix. With no prefixes, the listing includes every ref the server advertises. [Git protocol v2 `ls-refs`](https://git-scm.com/docs/gitprotocol-v2#_ls_refs)
 
 Object requests use a depth of one. When the server supports filtering, the client requests `tree:0` to avoid downloading a commit’s entire file tree. Without that filter the server may send the whole snapshot. A pack can include more than the requested objects, including the targets of annotated tags.
