@@ -17,7 +17,8 @@ import (
 	"github.com/kjanat/wacogo/wasi"
 )
 
-func TestSessionObjectFormat(t *testing.T) {
+func checkDiscoveredFormats(t *testing.T, client *Client) {
+	t.Helper()
 	for _, tc := range []struct {
 		name, body string
 		want       ObjectFormat
@@ -25,6 +26,9 @@ func TestSessionObjectFormat(t *testing.T) {
 		{"v2 default SHA-1", "000eversion 2\n0000", SHA1},
 		{"v2 explicit SHA-1", "000eversion 2\n0017object-format=sha1\n0000", SHA1},
 		{"v2 explicit SHA-256", "000eversion 2\n0019object-format=sha256\n0000", SHA256},
+		{"SHA-1 first", "000eversion 2\n0017object-format=sha1\n0019object-format=sha256\n0000", SHA1},
+		{"SHA-256 first", "000eversion 2\n0019object-format=sha256\n0017object-format=sha1\n0000", SHA256},
+		{"unsupported first", "000eversion 2\n0016object-format=md5\n0017object-format=sha1\n0000", ""},
 		{"unsupported format", "000eversion 2\n0016object-format=md5\n0000", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -37,7 +41,7 @@ func TestSessionObjectFormat(t *testing.T) {
 				respond(t, w, http.StatusOK, "application/x-git-upload-pack-advertisement", []byte(tc.body))
 			})
 			called := false
-			err := shared.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
+			err := client.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
 				called = true
 				got, err := s.ObjectFormat()
 				if got != tc.want || err != nil {
@@ -58,6 +62,10 @@ func TestSessionObjectFormat(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSessionObjectFormat(t *testing.T) {
+	checkDiscoveredFormats(t, shared)
 
 	for _, tc := range []struct {
 		name string
@@ -489,5 +497,50 @@ func TestComponentRejectsInvalidObjectFormatDuringDecoding(t *testing.T) {
 	result, err := remote.ObjectFormat(ctx)
 	if result != nil || err == nil || !strings.Contains(err.Error(), "discriminant 2") {
 		t.Fatalf("ObjectFormat returned %v, %v", result, err)
+	}
+}
+
+func TestWithSessionRecoversAfterInvalidObjectFormat(t *testing.T) {
+	ctx := t.Context()
+	engine := wacogo.NewEngine(ctx)
+	defer closeResource(t, engine.Close)
+	rt, err := LoadRuntime(ctx, engine, bytes.NewReader(invalidObjectFormat))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeResource(t, rt.Close)
+	transport := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})
+	client, err := rt.NewClient(&http.Client{Transport: transport}, ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeResource(t, client.Close)
+
+	const url = "https://example.com/repo"
+	var decodeErr error
+	var failed *Session
+	err = client.WithSession(ctx, url, func(s *Session) error {
+		failed = s
+		_, decodeErr = s.ObjectFormat()
+		return decodeErr
+	})
+	// Dropping a handle on a poisoned guest can also fail. The original
+	// decoding error must survive teardown regardless of any cleanup errors.
+	if decodeErr == nil || !strings.Contains(decodeErr.Error(), "discriminant 2") || !errors.Is(err, decodeErr) {
+		t.Fatalf("decode error = %v, WithSession returned %v", decodeErr, err)
+	}
+	if _, err := failed.ObjectFormat(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("failed session still usable after teardown: %v", err)
+	}
+
+	called := false
+	err = client.WithSession(ctx, url, func(*Session) error {
+		called = true
+		return nil
+	})
+	if !called || err != nil {
+		t.Fatalf("next session on the same runtime: callback = %t, error = %v", called, err)
 	}
 }

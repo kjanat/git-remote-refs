@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { deflateSync } from 'node:zlib';
 import { peelCache } from './client.ts';
+import { bindRemote } from './host.ts';
 import type { GitObject, RemoteOptions } from './index.ts';
 import { getObject, getRef, init, listRefs, parseAdvertisement, peel, resolve, resolveObject } from './index.ts';
 
@@ -690,6 +691,59 @@ test('peel reuses verified objects only within one chain', async () => {
 		assert.deepEqual(result.chain.map(object => object.oid), ids);
 		assert.equal(result.target.oid, target);
 		assert.deepEqual(wants, [outer, inner]);
+	}
+});
+
+test('custom host owns each completion through timeouts, retries and rediscovery', async () => {
+	await init();
+	const { Remote } = await import('./wasm/git_remote_refs_wasm.js');
+	const remote = new Remote(repo('sha1'));
+	type Reply = [number, string | null, Uint8Array];
+	const failure: Reply = [0, null, new Uint8Array()];
+	let pending = Promise.withResolvers<Reply>();
+	const host = bindRemote(remote, () => pending.promise, failure);
+	const timeout = new Error('timed out');
+	const listing = (digit: string): Reply => [
+		200,
+		'application/x-git-upload-pack-result',
+		Buffer.from('003d' + digit.repeat(40) + ' refs/heads/main\n0000'),
+	];
+	try {
+		const discovery = host.discover();
+		await assert.rejects(host.discover(), /in flight/);
+		pending.resolve([
+			200,
+			'application/x-git-upload-pack-advertisement',
+			Buffer.from('000eversion 2\n000cls-refs\n0012fetch=shallow\n0000'),
+		]);
+		await discovery;
+
+		pending = Promise.withResolvers<Reply>();
+		const first = pending;
+		const failed = host.list(['refs/heads/']);
+		first.reject(timeout);
+		await assert.rejects(failed, error => error === timeout);
+
+		pending = Promise.withResolvers<Reply>();
+		const retry = host.list(['refs/heads/']);
+		first.resolve(listing('a')); // Late callback from the timed-out attempt.
+		await assert.rejects(host.discover(), /in flight/);
+		pending.resolve(listing('b'));
+		assert.equal((await retry).refs.get('refs/heads/main')?.oid, 'b'.repeat(40));
+
+		pending = Promise.withResolvers<Reply>();
+		const fetch = host.fetch(['b'.repeat(40)]);
+		await assert.rejects(host.discover(), /in flight/);
+		pending.reject(timeout);
+		await assert.rejects(fetch, error => error === timeout);
+
+		pending = Promise.withResolvers<Reply>();
+		const rediscovery = host.discover();
+		pending.reject(timeout);
+		await assert.rejects(rediscovery, error => error === timeout);
+		assert.throws(() => remote.refs(), { code: 'protocol' });
+	} finally {
+		remote.free();
 	}
 });
 

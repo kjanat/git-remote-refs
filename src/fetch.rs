@@ -18,6 +18,16 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+fn check_format(capabilities: &Capabilities, wants: &[ObjectId]) -> Result<(), Error> {
+    if wants
+        .iter()
+        .any(|want| want.format() != capabilities.object_format())
+    {
+        return Err(Error::UnsupportedObjectFormat);
+    }
+    Ok(())
+}
+
 impl Remote {
     /// Builds a depth-one v2 request for one or more IDs in the remote’s format.
     /// The server must advertise shallow fetch support. When available, the request uses the `tree:0` filter.
@@ -35,12 +45,7 @@ impl Remote {
         if wants.is_empty() {
             return Err(Error::InvalidObjectId);
         }
-        if wants
-            .iter()
-            .any(|want| want.format() != capabilities.object_format())
-        {
-            return Err(Error::UnsupportedObjectFormat);
-        }
+        check_format(capabilities, wants)?;
         let mut writer = Writer::default();
         writer.line("command=fetch")?;
         capabilities.write_object_format(&mut writer)?;
@@ -126,8 +131,12 @@ pub fn parse_fetch(
     wants: &[ObjectId],
     limits: &Limits,
 ) -> Result<Fetched, Error> {
+    let body = http::body(response, RESULT)?;
+    // A host may have rediscovered the remote while this pack was in flight.
+    // Reject IDs from the previous format before decoding with the wrong width.
+    check_format(capabilities, wants)?;
     let format = capabilities.object_format();
-    let pack = packfile(http::body(response, RESULT)?)?;
+    let pack = packfile(body)?;
     let mut objects = BTreeMap::new();
     for (id, (kind, data)) in pack::parse(format, &pack, limits)? {
         objects.insert(id, Object::parse(format, kind, &data)?);

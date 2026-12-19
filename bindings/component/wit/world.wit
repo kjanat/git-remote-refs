@@ -153,7 +153,7 @@ interface git {
         advertisement: func() -> result<option<ref-list>, error>;
         /// Selects names matching any prefix, or all names for an empty list. Legacy results are ready immediately. Send the returned request for v2.
         list-request: func(prefixes: list<string>) -> result<option<request>, error>;
-        /// Finish each v2 request once before starting another. Report transport failure with status zero and an empty body.
+        /// Complete each v2 request once. After reporting failure with status zero and an empty body, suppress late callbacks even if a retry has started.
         accept-list: func(response: response) -> result<_, error>;
         /// Returns the current listing once it has completed successfully.
         refs: func() -> result<ref-list, error>;
@@ -161,7 +161,7 @@ interface git {
         resolve: func(name: string) -> result<resolution, error>;
         /// Builds a shallow v2 request for the supplied full object IDs.
         fetch-request: func(oids: list<string>) -> result<request, error>;
-        /// Verifies the pack and returns requested objects in input order alongside all decoded objects.
+        /// Uses the current discovery. Finish or discard fetches before rediscovery. Returns requested objects in input order alongside all decoded objects.
         accept-fetch: func(response: response, oids: list<string>) -> result<fetched, error>;
     }
 

@@ -72,6 +72,11 @@ jobs:
           cp target/package/git-remote-refs-*.crate "${packages}/"
           cp go/git-remote-refs.wasm "${packages}/git-remote-refs.component.wasm"
 
+      - name: Check the staged component against the Go module and Git format negotiation
+        env:
+          GIT_REMOTE_REFS_COMPONENT: ${{ runner.temp }}/packages/git-remote-refs.component.wasm
+        run: mise exec -- go test -race -count=1 -run '^TestReleaseComponent$' ./go
+
       - name: Verify the tested npm archive before upload
         env: { "${{ insert }}": "${{ steps.npm.outputs }}" }
         run: test "sha512-$(openssl dgst -sha512 -binary "${archive}" | openssl base64 -A)"
