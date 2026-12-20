@@ -48,3 +48,15 @@ oh... format using `mise run fmt`.
 ## Before you send
 
 Check: Did my first sentence answer his literal question? Did I honour every constraint he stated? Did I claim missing data while sources were available? If any answer is wrong, rewrite before sending.
+
+## PRs
+
+Titles: as short as you can make 'em. Describe the bigger picture change in as little words as you can muster.
+
+Make sure to update the changelog with any relevant only stuff.
+
+Lint and format the code.
+
+If you ran benchmarks or shit before, include a small table of the before and after.
+
+Do not include pointless shit like a "verified" section or whatever. I expect you to have verified your work to begin with.
