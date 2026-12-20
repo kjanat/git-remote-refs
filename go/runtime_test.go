@@ -1,3 +1,5 @@
+//go:build !gitremoterefs_pure_go_backend
+
 package gitremoterefs
 
 import (
