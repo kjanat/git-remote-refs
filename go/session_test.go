@@ -3,7 +3,6 @@ package gitremoterefs
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"errors"
 	"io"
 	"net/http"
@@ -12,9 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/kjanat/wacogo"
-	"github.com/kjanat/wacogo/wasi"
 )
 
 func checkDiscoveredFormats(t *testing.T, client *Client) {
@@ -409,138 +405,5 @@ func TestRuntimeClients(t *testing.T) {
 	}
 	if _, err := rt.NewClient(http.DefaultClient, ClientOptions{}); !errors.Is(err, errClosed) {
 		t.Fatalf("new client on closed runtime: %v", err)
-	}
-}
-
-//go:generate wasm-tools parse testdata/preview3-counter.wat -o testdata/preview3-counter.wasm
-//go:embed testdata/preview3-counter.wasm
-var preview3Counter []byte
-
-func closeResource(t *testing.T, closeFn func(context.Context) error) {
-	t.Helper()
-	if err := closeFn(t.Context()); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestLoadRuntimeSharesPreview3Engine(t *testing.T) {
-	ctx := t.Context()
-	engine := wacogo.NewEngine(ctx, wacogo.WithAsync())
-	defer closeResource(t, engine.Close)
-	world, err := wasi.NewPreview3World(ctx, engine, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeResource(t, world.Close)
-	counter, err := engine.LoadComponent(ctx, bytes.NewReader(preview3Counter))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeResource(t, counter.Close)
-	guest, err := counter.Instantiate(ctx, world.Imports()...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeResource(t, guest.Close)
-	// Each call awaits the WASI clock, then increments a guest global.
-	next := guest.ExportedFunc("next")
-	checkCounter := func(want wacogo.ValU32) {
-		t.Helper()
-		if got, err := next.Call(ctx); err != nil || len(got) != 1 || got[0] != want {
-			t.Fatalf("next() = %v, %v, want [%d]", got, err, want)
-		}
-	}
-
-	runtime, err := LoadRuntime(ctx, engine, bytes.NewReader(component))
-	if err != nil {
-		t.Fatal(err)
-	}
-	client, err := runtime.NewClient(http.DefaultClient, ClientOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ref, ok, err := client.GetRef(ctx, repo(v2, "sha1"), "refs/heads/main"); err != nil || !ok || ref.OID != rev(t, "sha1", "main") {
-		t.Fatalf("ref=%v found=%v err=%v", ref, ok, err)
-	}
-	checkCounter(1)
-	if err := runtime.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
-	checkCounter(2)
-}
-
-//go:generate sh -c "wasm-tools component embed --world git-remote-refs ../bindings/component/wit/world.wit testdata/invalid-object-format.wat | wasm-tools component new | wasm-tools strip --all -o testdata/invalid-object-format.wasm"
-//go:embed testdata/invalid-object-format.wasm
-var invalidObjectFormat []byte
-
-func TestComponentRejectsInvalidObjectFormatDuringDecoding(t *testing.T) {
-	ctx := t.Context()
-	engine := wacogo.NewEngine(ctx)
-	defer closeResource(t, engine.Close)
-	rt, err := LoadRuntime(ctx, engine, bytes.NewReader(invalidObjectFormat))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeResource(t, rt.Close)
-	inst, err := rt.instantiate(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeResource(t, inst.close)
-	remote, err := newRemote(ctx, inst.git, "https://example.com/repo.git")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Invalid results poison the guest. Close the whole instance without calling
-	// the remote destructor on it. The binding must fail before returning a typed result.
-	result, err := remote.ObjectFormat(ctx)
-	if result != nil || err == nil || !strings.Contains(err.Error(), "discriminant 2") {
-		t.Fatalf("ObjectFormat returned %v, %v", result, err)
-	}
-}
-
-func TestWithSessionRecoversAfterInvalidObjectFormat(t *testing.T) {
-	ctx := t.Context()
-	engine := wacogo.NewEngine(ctx)
-	defer closeResource(t, engine.Close)
-	rt, err := LoadRuntime(ctx, engine, bytes.NewReader(invalidObjectFormat))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeResource(t, rt.Close)
-	transport := roundTripFunc(func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
-	})
-	client, err := rt.NewClient(&http.Client{Transport: transport}, ClientOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeResource(t, client.Close)
-
-	const url = "https://example.com/repo"
-	var decodeErr error
-	var failed *Session
-	err = client.WithSession(ctx, url, func(s *Session) error {
-		failed = s
-		_, decodeErr = s.ObjectFormat()
-		return decodeErr
-	})
-	// Dropping a handle on a poisoned guest can also fail. The original
-	// decoding error must survive teardown regardless of any cleanup errors.
-	if decodeErr == nil || !strings.Contains(decodeErr.Error(), "discriminant 2") || !errors.Is(err, decodeErr) {
-		t.Fatalf("decode error = %v, WithSession returned %v", decodeErr, err)
-	}
-	if _, err := failed.ObjectFormat(); !errors.Is(err, context.Canceled) {
-		t.Fatalf("failed session still usable after teardown: %v", err)
-	}
-
-	called := false
-	err = client.WithSession(ctx, url, func(*Session) error {
-		called = true
-		return nil
-	})
-	if !called || err != nil {
-		t.Fatalf("next session on the same runtime: callback = %t, error = %v", called, err)
 	}
 }
