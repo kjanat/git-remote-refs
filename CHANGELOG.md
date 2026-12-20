@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The embedded WebAssembly component is 55 KiB smaller. Git pack parsing no longer pulls in generic sorting code ([#114](https://github.com/kjanat/git-remote-refs/pull/114)).
+- Go’s `NewRuntime` uses the interpreter for the embedded component. In a Ryzen 9 3900X benchmark, startup fell from 127–137 ms to 16.1–16.5 ms. Peak memory for one lookup increased by about 6 MB ([#115](https://github.com/kjanat/git-remote-refs/pull/115)).
+
 ## [0.6.0] - 2026-12-19
 
 - Go `LoadReleaseRuntime` checks the SHA-256 digest of an external component against the one bundled with the Go module. `LoadRuntime` still accepts compatible custom builds.
