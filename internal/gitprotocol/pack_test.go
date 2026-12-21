@@ -218,6 +218,17 @@ func TestRejectsOutOfRangeDeltaCopies(t *testing.T) {
 	requireProtocolError(t, err, Error{Code: ErrorCodeLimitExceeded, Detail: "object size"})
 }
 
+func TestRejectsDeltaCopyOffsetsWithTheHighBitSet(t *testing.T) {
+	budget := objectSizeBudget{limits: DefaultLimits()}
+	for _, delta := range [][]byte{
+		{1, 1, 0x98, 0x80, 1},
+		{1, 1, 0x9f, 0xff, 0xff, 0xff, 0xff, 1},
+	} {
+		_, err := applyDelta([]byte("a"), delta, &budget)
+		requireProtocolError(t, err, protocolViolationValue("invalid delta"))
+	}
+}
+
 func TestPackHashesSHA256Trailers(t *testing.T) {
 	pack := binary.BigEndian.AppendUint32([]byte("PACK\x00\x00\x00\x02"), 1)
 	pack = append(pack, fullPackEntry(t, 3, deltaTestBase)...)

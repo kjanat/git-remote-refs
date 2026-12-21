@@ -150,14 +150,14 @@ func applyDelta(base, delta []byte, budget *objectSizeBudget) ([]byte, error) {
 		var chunk []byte
 		switch {
 		case operation&0x80 != 0:
-			offset, length := 0, 0
+			var offset, length uint64
 			for bit := range 4 {
 				if operation&(1<<bit) != 0 {
 					value, err := readPackByte(delta, &position)
 					if err != nil {
 						return nil, err
 					}
-					offset |= int(value) << (8 * bit)
+					offset |= uint64(value) << (8 * bit)
 				}
 			}
 			for bit := range 3 {
@@ -166,13 +166,13 @@ func applyDelta(base, delta []byte, budget *objectSizeBudget) ([]byte, error) {
 					if err != nil {
 						return nil, err
 					}
-					length |= int(value) << (8 * bit)
+					length |= uint64(value) << (8 * bit)
 				}
 			}
 			if length == 0 {
 				length = 0x10000
 			}
-			if offset+length > len(base) {
+			if offset > uint64(len(base)) || length > uint64(len(base))-offset {
 				return nil, invalidDelta
 			}
 			chunk = base[offset : offset+length]
