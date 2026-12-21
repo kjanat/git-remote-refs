@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-21
+
 - Release builds optimize for size, and `wasm-opt -Oz` shrinks the component further. Inflate and SHA hashing build at `opt-level = 3`. The component drops from 260,757 to 183,919 bytes and the JavaScript package's Wasm from 355 KB to 283 KB. On a Ryzen 9 3900X, Go `NewRuntime` falls from 110–111 ms to 86 ms. Fetching an object from a 1.3 MB pack takes 1.38–1.40 s.
 
 ## [0.6.1] - 2026-12-21
@@ -87,7 +89,8 @@
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/kjanat/git-remote-refs/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/kjanat/git-remote-refs/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/kjanat/git-remote-refs/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/kjanat/git-remote-refs/compare/v0.5.1...v0.5.2
