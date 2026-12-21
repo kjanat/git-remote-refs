@@ -290,6 +290,42 @@ func TestPackHashesSHA256Trailers(t *testing.T) {
 	requireProtocolError(t, err, Error{Code: ErrorCodeChecksumMismatch})
 }
 
+type contextCancelledAfterErrCalls struct {
+	context.Context
+	uncancelledCalls int
+}
+
+func (ctx *contextCancelledAfterErrCalls) Err() error {
+	if ctx.uncancelledCalls == 0 {
+		return context.Canceled
+	}
+	ctx.uncancelledCalls--
+	return nil
+}
+
+func TestParsePackStopsResolvingTheDeltasOfOneBaseWhenCancelled(t *testing.T) {
+	const deltaCount, deltasWithinBudget = 100, 80
+	base := bytes.Repeat([]byte{'b'}, 32)
+	baseID := ComputeObjectID(ObjectFormatSHA1, KindBlob, base)
+	entries := [][]byte{fullPackEntry(t, 3, base)}
+	reservedBeforeResolution := uint64(len(base))
+	for index := range deltaCount {
+		result := fmt.Appendf(nil, "%031d\n", index)
+		delta := append([]byte{byte(len(base)), byte(len(result)), byte(len(result))}, result...)
+		reservedBeforeResolution += uint64(len(delta))
+		entry := append(packObjectHeader(7, len(delta)), baseID.Bytes()...)
+		entries = append(entries, append(entry, zlibCompress(t, delta)...))
+	}
+	limits := DefaultLimits()
+	limits.MaxTotalSize = reservedBeforeResolution + deltasWithinBudget*32
+	headerChecks := (len(entries) + cancellationCheckInterval - 1) / cancellationCheckInterval
+	ctx := &contextCancelledAfterErrCalls{Context: t.Context(), uncancelledCalls: headerChecks + 1}
+	objects, err := parsePack(ctx, ObjectFormatSHA1, sha1PackFromEntries(entries...), limits)
+	if !errors.Is(err, context.Canceled) || objects != nil {
+		t.Fatalf("parsePack = %v, %v, want context.Canceled before the size limit", objects, err)
+	}
+}
+
 func TestParsePackStopsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

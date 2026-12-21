@@ -338,11 +338,17 @@ func parsePack(ctx context.Context, format ObjectFormat, pack []byte, limits Lim
 		}
 	}
 	unresolved := len(pending)
+	resolutionSteps := 0
+	checkCancellationEveryInterval := func() error {
+		resolutionSteps++
+		if resolutionSteps%cancellationCheckInterval == 1 {
+			return ctx.Err()
+		}
+		return nil
+	}
 	for next := 0; next < len(resolvedIndexes); next++ {
-		if next%cancellationCheckInterval == 0 {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
+		if err := checkCancellationEveryInterval(); err != nil {
+			return nil, err
 		}
 		baseIndex := resolvedIndexes[next]
 		waiters := waitingOnOffset[startByIndex[baseIndex]]
@@ -351,6 +357,9 @@ func parsePack(ctx context.Context, format ObjectFormat, pack []byte, limits Lim
 		delete(waitingOnID, ids[baseIndex])
 		base := entries[baseIndex]
 		for _, item := range waiters {
+			if err := checkCancellationEveryInterval(); err != nil {
+				return nil, err
+			}
 			data, err := applyDelta(base.data, item.delta, &budget)
 			if err != nil {
 				return nil, err
