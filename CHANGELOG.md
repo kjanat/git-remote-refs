@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Release builds optimize for size, and `wasm-opt -Oz` shrinks the component further. The component drops from 260,757 to 183,690 bytes and the JavaScript package's Wasm from 355 KB to 281 KB. On a Ryzen 9 3900X, Go `NewRuntime` falls from 110–112 ms to 83–85 ms. Fetching an object from a 1.3 MB pack rises from 1.40–1.41 s to 1.76–1.83 s.
+- Release builds optimize for size, and `wasm-opt -Oz` shrinks the component further. Inflate and SHA hashing build at `opt-level = 3`. The component drops from 260,757 to 183,919 bytes and the JavaScript package's Wasm from 355 KB to 283 KB. On a Ryzen 9 3900X, Go `NewRuntime` falls from 110–111 ms to 86 ms. Fetching an object from a 1.3 MB pack takes 1.38–1.40 s.
 
 ## [0.6.1] - 2026-12-21
 

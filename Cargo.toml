@@ -60,6 +60,18 @@ lto           = true
 panic         = "abort"
 codegen-units = 1
 
+[profile.release.package.adler2]
+opt-level = 3
+
+[profile.release.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.sha1]
+opt-level = 3
+
+[profile.release.package.sha2]
+opt-level = 3
+
 [profile.component]
 inherits = "release"
 # Fat LTO orders functions by symbol hashes that include the crate version.
