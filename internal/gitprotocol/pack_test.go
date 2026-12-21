@@ -2,9 +2,12 @@ package gitprotocol
 
 import (
 	"bytes"
+	"compress/zlib"
 	"crypto/sha1"
 	"encoding/binary"
+	"fmt"
 	"testing"
+	"time"
 )
 
 func packObjectHeader(code byte, size int) []byte {
@@ -78,6 +81,48 @@ func TestResolvesRefDeltaBeforeItsBase(t *testing.T) {
 	objects, err := parsePack(ObjectFormatSHA1, sha1PackFromEntries(refDelta, fullPackEntry(t, 3, deltaTestBase)), DefaultLimits())
 	if err != nil || len(objects) != 2 {
 		t.Fatalf("objects = %#v, %v", objects, err)
+	}
+}
+
+func TestResolvesLongRefDeltaChainsListedBeforeTheirBases(t *testing.T) {
+	const chainLength = 20_000
+	blobs := make([][]byte, chainLength+1)
+	for index := range blobs {
+		blobs[index] = fmt.Appendf(nil, "blob %d", index)
+	}
+	var compressed bytes.Buffer
+	writer := zlib.NewWriter(&compressed)
+	entries := make([][]byte, 0, len(blobs))
+	for index := chainLength; index > 0; index-- {
+		delta := []byte{byte(len(blobs[index-1])), byte(len(blobs[index])), byte(len(blobs[index]))}
+		delta = append(delta, blobs[index]...)
+		compressed.Reset()
+		writer.Reset(&compressed)
+		if _, err := writer.Write(delta); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		entry := append(packObjectHeader(7, len(delta)), ComputeObjectID(ObjectFormatSHA1, KindBlob, blobs[index-1]).Bytes()...)
+		entries = append(entries, append(entry, compressed.Bytes()...))
+	}
+	entries = append(entries, fullPackEntry(t, 3, blobs[0]))
+	pack := sha1PackFromEntries(entries...)
+	started := time.Now()
+	objects, err := parsePack(ObjectFormatSHA1, pack, DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("resolving the chain took %v", elapsed)
+	}
+	if len(objects) != len(blobs) {
+		t.Fatalf("got %d objects, want %d", len(objects), len(blobs))
+	}
+	last, found := packedObjectByID(objects, ComputeObjectID(ObjectFormatSHA1, KindBlob, blobs[chainLength]))
+	if !found || !bytes.Equal(last.data, blobs[chainLength]) {
+		t.Fatalf("chain end = %q, %t", last.data, found)
 	}
 }
 

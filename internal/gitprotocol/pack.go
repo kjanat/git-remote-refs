@@ -221,6 +221,7 @@ func parsePack(format ObjectFormat, pack []byte, limits Limits) ([]packedObject,
 	entries := make([]resolvedEntry, 0, count)
 	var pending []pendingDelta
 	indexByOffset := make(map[int]int, count)
+	startByIndex := make([]int, 0, count)
 	position := 12
 	for index := range int(count) {
 		start := position
@@ -241,6 +242,7 @@ func parsePack(format ObjectFormat, pack []byte, limits Limits) ([]packedObject,
 			shift += 7
 		}
 		indexByOffset[start] = index
+		startByIndex = append(startByIndex, start)
 		switch code := (first >> 4) & 7; code {
 		case 6:
 			current, err := readPackByte(content, &position)
@@ -308,42 +310,46 @@ func parsePack(format ObjectFormat, pack []byte, limits Limits) ([]packedObject,
 	}
 
 	ids := make([]ObjectID, len(entries))
-	indexByID := make(map[ObjectID]int, len(entries))
+	resolvedIndexes := make([]int, 0, len(entries))
 	for index, entry := range entries {
 		if entry.resolved {
 			ids[index] = ComputeObjectID(format, entry.kind, entry.data)
-			indexByID[ids[index]] = index
+			resolvedIndexes = append(resolvedIndexes, index)
 		}
 	}
-	for len(pending) > 0 {
-		before := len(pending)
-		waiting := pending[:0:0]
-		for _, item := range pending {
-			var baseIndex int
-			var found bool
-			if item.base.hasOffset {
-				baseIndex, found = indexByOffset[item.base.offset]
-			} else {
-				baseIndex, found = indexByID[item.base.id]
+	waitingOnOffset := make(map[int][]pendingDelta)
+	waitingOnID := make(map[ObjectID][]pendingDelta)
+	for _, item := range pending {
+		if item.base.hasOffset {
+			if _, found := indexByOffset[item.base.offset]; !found {
+				return nil, protocolViolation("delta base missing from pack")
 			}
-			if !found || !entries[baseIndex].resolved {
-				waiting = append(waiting, item)
-				continue
-			}
-			base := entries[baseIndex]
+			waitingOnOffset[item.base.offset] = append(waitingOnOffset[item.base.offset], item)
+		} else {
+			waitingOnID[item.base.id] = append(waitingOnID[item.base.id], item)
+		}
+	}
+	unresolved := len(pending)
+	for next := 0; next < len(resolvedIndexes); next++ {
+		baseIndex := resolvedIndexes[next]
+		waiters := waitingOnOffset[startByIndex[baseIndex]]
+		delete(waitingOnOffset, startByIndex[baseIndex])
+		waiters = append(waiters, waitingOnID[ids[baseIndex]]...)
+		delete(waitingOnID, ids[baseIndex])
+		base := entries[baseIndex]
+		for _, item := range waiters {
 			data, err := applyDelta(base.data, item.delta, &budget)
 			if err != nil {
 				return nil, err
 			}
-			id := ComputeObjectID(format, base.kind, data)
-			indexByID[id] = item.index
-			ids[item.index] = id
+			ids[item.index] = ComputeObjectID(format, base.kind, data)
 			entries[item.index] = resolvedEntry{kind: base.kind, data: data, resolved: true}
+			resolvedIndexes = append(resolvedIndexes, item.index)
+			unresolved--
 		}
-		if len(waiting) == before {
-			return nil, protocolViolation("delta base missing from pack")
-		}
-		pending = waiting
+	}
+	if unresolved > 0 {
+		return nil, protocolViolation("delta base missing from pack")
 	}
 
 	latestByID := make(map[ObjectID]int, len(entries))
