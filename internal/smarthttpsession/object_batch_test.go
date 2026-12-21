@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -137,6 +138,45 @@ func TestObjectBatchChargesEachRetainedObjectOnceAcrossPacks(t *testing.T) {
 	requireLimitExceeded(t, batch.fetch(session, []string{emptyID}), "batch object bytes")
 	if batch.objects[fileID] != nil || batch.retainedBytes != MaximumBatchRetainedBytes-int64(len(file))+1 {
 		t.Fatal("retained an over-budget extra blob")
+	}
+}
+
+func heapAllocatedBytesAfterGC() uint64 {
+	runtime.GC()
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	return stats.HeapAlloc
+}
+
+func TestObjectBatchReleasesDuplicateObjectsFromLaterPacks(t *testing.T) {
+	const laterRounds = 4
+	large := bytes.Repeat([]byte("large\n"), 1<<18)
+	firstWant := []byte("want 0\n")
+	replies := [][]byte{packfileReply(t, firstWant, large)}
+	wants := []string{blobID(firstWant)}
+	for round := 1; round <= laterRounds; round++ {
+		want, extra := fmt.Appendf(nil, "want %d\n", round), fmt.Appendf(nil, "extra %d\n", round)
+		replies = append(replies, packfileReply(t, want, large, extra))
+		wants = append(wants, blobID(want))
+	}
+	session := openWithFetchReplies(t, replies...)
+
+	batch := newObjectBatch()
+	if err := batch.fetch(session, wants[:1]); err != nil {
+		t.Fatal(err)
+	}
+	before := heapAllocatedBytesAfterGC()
+	for _, want := range wants[1:] {
+		if err := batch.fetch(session, []string{want}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after := heapAllocatedBytesAfterGC()
+	if after > before && after-before > uint64(len(large)) {
+		t.Fatalf("heap grew by %d bytes over %d rounds that each repeated a cached %d-byte blob", after-before, laterRounds, len(large))
+	}
+	if batch.objects[blobID(large)] == nil {
+		t.Fatal("large blob left the batch")
 	}
 }
 
