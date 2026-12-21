@@ -4,11 +4,45 @@ import (
 	"bytes"
 	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kjanat/wacogo"
 )
+
+func TestNewRuntimeLinksOnlyTheWazeroInterpreter(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a linux/arm64 program")
+	}
+	const (
+		compiler    = "github.com/kjanat/wazero/internal/engine/wazevo.NewEngine"
+		interpreter = "github.com/kjanat/wazero/internal/engine/interpreter.NewEngine"
+	)
+	binary := filepath.Join(t.TempDir(), "newruntime")
+	build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-o", binary, "./testdata/newruntime")
+	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH=arm64", "CGO_ENABLED=0", "GOFLAGS=")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, output)
+	}
+	output, err := exec.CommandContext(t.Context(), "go", "tool", "nm", binary).CombinedOutput()
+	if err != nil {
+		t.Fatalf("go tool nm: %v\n%s", err, output)
+	}
+	symbols := make(map[string]bool)
+	for line := range strings.SplitSeq(string(output), "\n") {
+		if fields := strings.Fields(line); len(fields) == 3 {
+			symbols[fields[2]] = true
+		}
+	}
+	if symbols[compiler] {
+		t.Errorf("NewRuntime links the wazero compiler: %s", compiler)
+	}
+	if !symbols[interpreter] {
+		t.Errorf("NewRuntime does not link the wazero interpreter: %s", interpreter)
+	}
+}
 
 func TestLoadRuntimeRejectsIncompatibleInterface(t *testing.T) {
 	ctx := t.Context()

@@ -16,8 +16,6 @@ import (
 	"github.com/kjanat/wacogo/host"
 	"github.com/kjanat/wacogo/wasmparser"
 	"github.com/kjanat/wazero"
-	"github.com/kjanat/wazero/api"
-	"github.com/kjanat/wazero/experimental"
 )
 
 const gitInterface = "kjanat:git-remote-refs/git"
@@ -57,9 +55,9 @@ func NewRuntime(ctx context.Context) (*Runtime, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	engine := wacogo.NewEngine(ctx, wacogo.WithRuntimeConfig(
-		wazero.NewRuntimeConfigInterpreter().WithCoreFeatures(api.CoreFeaturesV2|experimental.CoreFeaturesExtendedConst),
-	))
+	engine := wacogo.NewEngineWithRuntimeConfig(ctx,
+		wazero.NewRuntimeConfigInterpreter().WithCoreFeatures(wacogo.DefaultRuntimeCoreFeatures),
+	)
 	return loadRuntime(ctx, engine, bytes.NewReader(component), true)
 }
 
