@@ -1,8 +1,10 @@
 # Contributing to git-remote-refs
 
 The Rust workspace implements the Git protocol logic. The npm package uses a
-wasm-bindgen build, and the Go module embeds a separately built WebAssembly
-component. Changes to Rust code or dependencies can affect all three packages.
+wasm-bindgen build, and the Go module in `go/` embeds a separately built
+WebAssembly component. Changes to Rust code or dependencies can affect all
+three packages. The Go module at the repository root implements the protocol in
+Go under `internal/`. Port protocol changes to both implementations.
 
 ## Local development
 
@@ -53,12 +55,12 @@ autofix.ci commits a refreshed component when the binary changes.
 ## Releases
 
 Maintainers release from the `git-remote-refs` Beepboop stream. Cargo, npm, and
-the Go module share a version. Beepboop plans from `master` and owns workflow
+both Go modules share a version. Beepboop plans from `master` and owns workflow
 dispatch, retries, and signed tags. Use its CLI for releases, including recovery.
 
 Add release notes under `## [Unreleased]` in `CHANGELOG.md`. Beepboop dates
 the new section, updates comparison links and prepares a version PR with
-both manifests and lockfiles. The Go module gets its version from its tag.
+both manifests and lockfiles. Each Go module gets its version from its tag.
 The component build removes core Wasm debug names because Rust includes
 version-dependent hashes in them. A version bump alone should leave the
 embedded component unchanged.
@@ -82,12 +84,12 @@ Both registries use GitHub Actions OIDC from `release.yml` through the
    The GitHub release job waits up to 10 minutes for a clean install from
    public npm. It checks the tarball against the tested archive and verifies
    npm signatures and signed provenance. Only then does Beepboop push both signed
-   tags from the approved commit. GitHub uses `vX.Y.Z` for the release, and
-   Go uses `go/vX.Y.Z` for the module in `go/`. The `refs/pending/go/` refs
-   belong to the previous workflow. The release operation then attaches the
+   tags from the approved commit. The GitHub release and the root Go module use
+   `vX.Y.Z`, and the module in `go/` uses `go/vX.Y.Z`. The `refs/pending/go/`
+   refs belong to the previous workflow. The release operation then attaches the
    crate, npm tarball, and component Wasm from the tested artifact and publishes
-   the GitHub release. Check the version on crates.io and npm, the Go module
-   version, and the GitHub release assets.
+   the GitHub release. Check the version on crates.io and npm, both Go module
+   versions, and the GitHub release assets.
 
 If an operation fails, identify it with `mise exec -- beepboop runs list` and
 inspect `mise exec -- beepboop runs recover --help` for recovery options.

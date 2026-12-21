@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"sync/atomic"
 
 	"github.com/kjanat/git-remote-refs/go/internal/kjanat/git-remote-refs/git"
@@ -27,8 +26,6 @@ var component []byte
 //
 //go:embed git-host.wasm
 var hostContract []byte
-
-var errClosed = errors.New("git-remote-refs: client or runtime is closed")
 
 // Runtime holds the compiled WebAssembly component. It can be shared by
 // concurrent clients with different HTTP transports and response limits.
@@ -100,20 +97,6 @@ func loadRuntime(ctx context.Context, engine *wacogo.Engine, wasm io.Reader, own
 		return nil, errors.Join(err, r.Close(context.WithoutCancel(ctx)))
 	}
 	return r, nil
-}
-
-// NewClient borrows this runtime. Closing the client leaves the runtime and
-// other clients usable. The caller retains ownership of httpClient.
-func (r *Runtime) NewClient(httpClient *http.Client, options ClientOptions) (*Client, error) {
-	if r.closed.Load() {
-		return nil, errClosed
-	}
-	c, err := newClient(httpClient, options)
-	if err != nil {
-		return nil, err
-	}
-	c.runtime = r
-	return c, nil
 }
 
 func (r *Runtime) load(ctx context.Context, wasm io.Reader) (err error) {
@@ -204,7 +187,7 @@ func (i *instance) close(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (r *Runtime) with(ctx context.Context, work func(git.Git) error) (err error) {
+func (r *Runtime) with(ctx context.Context, work func(protocolBackend) error) (err error) {
 	if r.closed.Load() {
 		return errClosed
 	}
@@ -216,5 +199,5 @@ func (r *Runtime) with(ctx context.Context, work func(git.Git) error) (err error
 		return err
 	}
 	defer func() { err = errors.Join(err, i.close(context.WithoutCancel(ctx))) }()
-	return work(i.git)
+	return work(wasmComponentBackend{git: i.git})
 }

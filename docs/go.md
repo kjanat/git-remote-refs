@@ -1,7 +1,7 @@
 # Go
 
 ```sh
-go get github.com/kjanat/git-remote-refs/go
+go get github.com/kjanat/git-remote-refs
 ```
 
 ```go
@@ -13,7 +13,7 @@ import (
 	"log"
 	"net/http"
 
-	gitremoterefs "github.com/kjanat/git-remote-refs/go"
+	gitremoterefs "github.com/kjanat/git-remote-refs"
 )
 
 func main() {
@@ -24,11 +24,7 @@ func main() {
 }
 
 func lookup(ctx context.Context) error {
-	client, err := gitremoterefs.New(ctx, http.DefaultClient)
-	if err != nil {
-		return err
-	}
-	defer client.Close(context.WithoutCancel(ctx))
+	client := gitremoterefs.New(http.DefaultClient)
 
 	const repoURL = "https://github.com/kjanat/actionlint.git"
 	resolved, err := client.ResolveObject(ctx, repoURL, "v1.17.1")
@@ -45,7 +41,7 @@ func lookup(ctx context.Context) error {
 
 For an annotated tag, `ResolveObject` returns the tag itself. Use `Peel` to follow it to its target.
 
-The module is pure Go and needs no cgo. A client is safe for concurrent use. Names, emails and messages hold the raw bytes from the object. Protocol failures are `*gitremoterefs.Error` values with a `Code`, a `Status` for HTTP failures and a `Detail`.
+The module implements the Git protocol in Go with only the standard library and needs no cgo. A client is safe for concurrent use. Names, emails and messages hold the raw bytes from the object. Protocol failures are `*gitremoterefs.Error` values with a `Code`, a `Status` for HTTP failures and a `Detail`.
 
 ## List and fetch in one session
 
@@ -97,9 +93,30 @@ All rounds share a budget of eight splits, or at most 16 extra fetches. Exceedin
 
 See [Git protocol behavior](protocol.md) for prefix matching, object formats and server requirements.
 
-## Share compilation across HTTP clients
+## HTTP clients and response limits
 
-Use `NewRuntime` to compile the embedded component once when callers need different transports, credentials or limits. In `lookup`, replace client creation and its deferred close with the following code. Call `runtime.NewClient` again for each additional HTTP client.
+Create one client for each transport, credential set or limit. In `lookup`, replace client creation with the following code.
+
+```go
+client, err := gitremoterefs.NewWithOptions(http.DefaultClient, gitremoterefs.ClientOptions{
+    MaxResponseBytes: 16 << 20,
+})
+if err != nil {
+    return err
+}
+```
+
+The response limit applies to each successful HTTP response and defaults to 264 MiB. The caller owns the HTTP client. A client holds no other resources and needs no closing.
+
+## WebAssembly component runtime
+
+The `github.com/kjanat/git-remote-refs/go` module runs the Rust core's WebAssembly component through wacogo and wazero. It offers the same `Client` and `Session` methods. Its constructors take a context and compile the embedded component, and `Client.Close` releases a private runtime.
+
+```sh
+go get github.com/kjanat/git-remote-refs/go
+```
+
+Change the import in the example to `gitremoterefs "github.com/kjanat/git-remote-refs/go"`. The root module has no runtime API. Use `NewRuntime` to compile the embedded component once when callers need different transports, credentials or limits. Call `runtime.NewClient` again for each additional HTTP client.
 
 ```go
 runtime, err := gitremoterefs.NewRuntime(ctx)
@@ -117,7 +134,7 @@ if err != nil {
 defer client.Close(context.WithoutCancel(ctx))
 ```
 
-Each client keeps its own HTTP configuration. The response limit applies to each successful HTTP response and defaults to 264 MiB. Closing a borrowed client leaves other clients usable. The caller owns the HTTP clients. The standalone `New` and `NewWithOptions` constructors create a private runtime that `Client.Close` releases.
+Closing a borrowed client leaves other clients usable. The standalone `New` and `NewWithOptions` constructors create a private runtime that `Client.Close` releases.
 
 For an external release artifact, pin the Go module and the Wasm file to the same release. `LoadReleaseRuntime(ctx, engine, reader)` verifies the file’s SHA-256 digest against the component embedded in your pinned Go module before loading it. A mismatch leaves the caller’s engine usable.
 

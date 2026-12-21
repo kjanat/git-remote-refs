@@ -5,6 +5,7 @@
 			"packages": [
 				"pkg:cargo/git-remote-refs",
 				"pkg:npm/git-remote-refs",
+				"pkg:golang/github.com/kjanat/git-remote-refs",
 				"pkg:golang/github.com/kjanat/git-remote-refs/go"
 			],
 			"versionScope": "one-for-stream",

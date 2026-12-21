@@ -7,23 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-
-	"github.com/kjanat/git-remote-refs/go/internal/kjanat/git-remote-refs/git"
 )
-
-func candidates(ctx context.Context, g git.Git, name string) ([]string, error) {
-	result, err := g.Candidates(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	switch r := result.(type) {
-	case git.ResultListStringErrorOk:
-		return r.Value, nil
-	case git.ResultListStringErrorErr:
-		return nil, failure(r.Value)
-	}
-	return nil, unexpected(result)
-}
 
 // Session holds one repository's capabilities and one private component
 // instance. Only use it sequentially inside the WithSession callback.
@@ -31,8 +15,8 @@ type Session struct {
 	maxResponseBytes int64
 	ctx              context.Context
 	http             *http.Client
-	git              git.Git
-	remote           *git.RemoteHandle
+	backend          protocolBackend
+	remote           protocolRemote
 }
 
 // WithSession discovers the repository once, calls work, then releases the
@@ -43,15 +27,15 @@ func (c *Client) WithSession(ctx context.Context, repository string, work func(*
 	if c.http == nil {
 		return errors.New("git-remote-refs: nil HTTP client")
 	}
-	return c.with(ctx, func(g git.Git) (err error) {
-		remote, err := newRemote(ctx, g, repository)
+	return c.with(ctx, func(backend protocolBackend) (err error) {
+		remote, err := backend.newRemote(ctx, repository)
 		if err != nil {
 			return err
 		}
-		defer func() { err = errors.Join(err, remote.Drop(context.WithoutCancel(ctx))) }()
+		defer func() { err = errors.Join(err, remote.drop(context.WithoutCancel(ctx))) }()
 		scope, cancel := context.WithCancel(ctx)
 		defer cancel()
-		s := &Session{ctx: scope, http: c.http, git: g, remote: remote, maxResponseBytes: c.maxResponseBytes}
+		s := &Session{ctx: scope, http: c.http, backend: backend, remote: remote, maxResponseBytes: c.maxResponseBytes}
 		if err := s.discover(); err != nil {
 			return err
 		}
@@ -59,22 +43,8 @@ func (c *Client) WithSession(ctx context.Context, repository string, work func(*
 	})
 }
 
-func newRemote(ctx context.Context, g git.Git, repository string) (*git.RemoteHandle, error) {
-	result, err := g.NewRemote(ctx, repository)
-	if err != nil {
-		return nil, err
-	}
-	switch r := result.(type) {
-	case git.ResultRemoteErrorOk:
-		return r.Value, nil
-	case git.ResultRemoteErrorErr:
-		return nil, failure(r.Value)
-	}
-	return nil, unexpected(result)
-}
-
 func (s *Session) discover() error {
-	request, err := s.remote.DiscoveryRequest(s.ctx)
+	request, err := s.remote.discoveryRequest(s.ctx)
 	if err != nil {
 		return err
 	}
@@ -82,11 +52,7 @@ func (s *Session) discover() error {
 	if err != nil {
 		return err
 	}
-	result, err := s.remote.AcceptDiscovery(s.ctx, response)
-	if err != nil {
-		return err
-	}
-	return unit(result)
+	return s.remote.acceptDiscovery(s.ctx, response)
 }
 
 // ObjectFormat returns the negotiated repository hash format without sending
@@ -95,24 +61,7 @@ func (s *Session) ObjectFormat() (ObjectFormat, error) {
 	if err := s.ctx.Err(); err != nil {
 		return "", err
 	}
-	result, err := s.remote.ObjectFormat(s.ctx)
-	if err != nil {
-		return "", err
-	}
-	switch r := result.(type) {
-	case git.ResultObjectFormatErrorOk:
-		switch r.Value {
-		case git.ObjectFormatSha1:
-			return SHA1, nil
-		case git.ObjectFormatSha256:
-			return SHA256, nil
-		default:
-			return "", &Error{Code: CodeUnsupportedObjectFormat, Detail: fmt.Sprintf("invalid object-format discriminant %d", r.Value)}
-		}
-	case git.ResultObjectFormatErrorErr:
-		return "", failure(r.Value)
-	}
-	return "", unexpected(result)
+	return s.remote.objectFormat(s.ctx)
 }
 
 // Advertisement returns the refs supplied during legacy discovery, or nil
@@ -121,20 +70,7 @@ func (s *Session) Advertisement() (*RefList, error) {
 	if err := s.ctx.Err(); err != nil {
 		return nil, err
 	}
-	result, err := s.remote.Advertisement(s.ctx)
-	if err != nil {
-		return nil, err
-	}
-	switch r := result.(type) {
-	case git.ResultOptionRefListErrorOk:
-		if !r.Value.IsSome {
-			return nil, nil
-		}
-		return refList(r.Value.Value), nil
-	case git.ResultOptionRefListErrorErr:
-		return nil, failure(r.Value)
-	}
-	return nil, unexpected(result)
+	return s.remote.advertisement(s.ctx)
 }
 
 // Candidates lists the exact ref names Resolve checks for a short name.
@@ -143,7 +79,7 @@ func (s *Session) Candidates(name string) ([]string, error) {
 	if err := s.ctx.Err(); err != nil {
 		return nil, err
 	}
-	return candidates(s.ctx, s.git, name)
+	return s.backend.candidates(s.ctx, name)
 }
 
 // ListRefs requests all the supplied prefixes in one listing.
@@ -151,45 +87,22 @@ func (s *Session) ListRefs(prefixes ...string) (*RefList, error) {
 	if err := s.ctx.Err(); err != nil {
 		return nil, err
 	}
-	result, err := s.remote.ListRequest(s.ctx, prefixes)
+	request, send, err := s.remote.listRequest(s.ctx, prefixes)
 	if err != nil {
 		return nil, err
 	}
-	var request git.OptionRequest
-	switch r := result.(type) {
-	case git.ResultOptionRequestErrorOk:
-		request = r.Value
-	case git.ResultOptionRequestErrorErr:
-		return nil, failure(r.Value)
-	default:
-		return nil, unexpected(result)
-	}
-	if request.IsSome {
-		response, err := s.exchange(request.Value)
+	if send {
+		response, err := s.exchange(request)
 		if err != nil {
 			// A transport failure completes the pending listing without an HTTP reply.
-			_, finishErr := s.remote.AcceptList(context.WithoutCancel(s.ctx), git.Response{})
+			finishErr := s.remote.completeListingAfterTransportFailure(context.WithoutCancel(s.ctx))
 			return nil, errors.Join(err, finishErr)
 		}
-		accepted, err := s.remote.AcceptList(s.ctx, response)
-		if err != nil {
-			return nil, err
-		}
-		if err := unit(accepted); err != nil {
+		if err := s.remote.acceptList(s.ctx, response); err != nil {
 			return nil, err
 		}
 	}
-	refs, err := s.remote.Refs(s.ctx)
-	if err != nil {
-		return nil, err
-	}
-	switch r := refs.(type) {
-	case git.ResultRefListErrorOk:
-		return refList(r.Value), nil
-	case git.ResultRefListErrorErr:
-		return nil, failure(r.Value)
-	}
-	return nil, unexpected(refs)
+	return s.remote.refs(s.ctx)
 }
 
 // GetRef lists the supplied prefix and selects the exact name.
@@ -211,17 +124,7 @@ func (s *Session) Resolve(name string) (Resolution, error) {
 	if _, err := s.ListRefs(names...); err != nil {
 		return nil, err
 	}
-	result, err := s.remote.Resolve(s.ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	switch r := result.(type) {
-	case git.ResultResolutionErrorOk:
-		return resolve(r.Value)
-	case git.ResultResolutionErrorErr:
-		return nil, failure(r.Value)
-	}
-	return nil, unexpected(result)
+	return s.remote.resolve(s.ctx, name)
 }
 
 // ResolveObject reads the exact object advertised by the selected ref.
@@ -247,27 +150,23 @@ func (s *Session) ResolveObject(name string) (*ResolvedObject, error) {
 	return resolved, nil
 }
 
-func (s *Session) exchange(request git.Request) (git.Response, error) {
-	method := http.MethodGet
-	if request.Method == git.MethodPost {
-		method = http.MethodPost
-	}
+func (s *Session) exchange(request protocolRequest) (protocolResponse, error) {
 	var body io.Reader
-	if len(request.Body) > 0 {
-		body = bytes.NewReader(request.Body)
+	if len(request.body) > 0 {
+		body = bytes.NewReader(request.body)
 	}
-	req, err := http.NewRequestWithContext(s.ctx, method, request.URL, body)
+	req, err := http.NewRequestWithContext(s.ctx, request.method, request.url, body)
 	if err != nil {
-		return git.Response{}, err
+		return protocolResponse{}, err
 	}
-	for _, header := range request.Headers {
-		req.Header.Set(header.F0, header.F1)
+	for _, header := range request.headers {
+		req.Header.Set(header.name, header.value)
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
-		return git.Response{}, err
+		return protocolResponse{}, err
 	}
-	response := git.Response{Status: uint16(resp.StatusCode)}
+	response := protocolResponse{status: uint16(resp.StatusCode)}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		_ = resp.Body.Close()
 		return response, nil
@@ -275,17 +174,15 @@ func (s *Session) exchange(request git.Request) (git.Response, error) {
 	data, err := io.ReadAll(io.LimitReader(resp.Body, s.maxResponseBytes+1))
 	closeErr := resp.Body.Close()
 	if int64(len(data)) > s.maxResponseBytes {
-		return git.Response{}, errors.Join(&Error{
+		return protocolResponse{}, errors.Join(&Error{
 			Code:   CodeLimitExceeded,
 			Detail: fmt.Sprintf("HTTP response exceeds %d bytes", s.maxResponseBytes),
 		}, err, closeErr)
 	}
 	if err := errors.Join(err, closeErr); err != nil {
-		return git.Response{}, err
+		return protocolResponse{}, err
 	}
-	response.Body = data
-	if contentType := resp.Header.Get("Content-Type"); contentType != "" {
-		response.ContentType = git.SomeString(contentType)
-	}
+	response.body = data
+	response.contentType = resp.Header.Get("Content-Type")
 	return response, nil
 }

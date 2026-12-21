@@ -1,10 +1,9 @@
 package gitremoterefs
 
 import (
+	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/kjanat/git-remote-refs/go/internal/kjanat/git-remote-refs/git"
 )
 
 const (
@@ -181,74 +180,49 @@ func (b *objectBatch) fetchInto(s *Session, oids []string) error {
 	if err := s.ctx.Err(); err != nil {
 		return err
 	}
-	result, err := s.remote.FetchRequest(s.ctx, oids)
+	request, err := s.remote.fetchRequest(s.ctx, oids)
 	if err != nil {
 		return err
-	}
-	var request git.Request
-	switch r := result.(type) {
-	case git.ResultRequestErrorOk:
-		request = r.Value
-	case git.ResultRequestErrorErr:
-		return failure(r.Value)
-	default:
-		return unexpected(result)
 	}
 	response, err := s.exchange(request)
 	if err != nil {
 		return err
 	}
-	accepted, err := s.remote.AcceptFetch(s.ctx, response, oids)
-	if err != nil {
-		return err
-	}
-	var fetched git.Fetched
-	switch r := accepted.(type) {
-	case git.ResultFetchedErrorOk:
-		fetched = r.Value
-	case git.ResultFetchedErrorErr:
+	fetched, err := s.remote.acceptFetch(s.ctx, response, oids)
+	var failure *Error
+	if errors.As(err, &failure) && failure.Code == CodeMissingObject && len(oids) > 1 {
 		// Git's tree:0 filter can omit an explicit tree want when its
 		// commit is also wanted. Split only incomplete, verified packs.
 		// A rejected want, malformed pack or missing singleton is final.
-		if _, missing := r.Value.(git.ErrorMissingObject); missing && len(oids) > 1 {
-			if b.splits >= maxBatchSplits {
-				return &Error{Code: CodeLimitExceeded, Detail: "batch split limit"}
-			}
-			b.splits++
-			mid := len(oids) / 2
-			if err := b.fetchInto(s, oids[:mid]); err != nil {
-				return err
-			}
-			return b.fetchInto(s, oids[mid:])
+		if b.splits >= maxBatchSplits {
+			return &Error{Code: CodeLimitExceeded, Detail: "batch split limit"}
 		}
-		return failure(r.Value)
-	default:
-		return unexpected(accepted)
-	}
-	if len(fetched.Wanted) != len(oids) {
-		return unexpected(fetched)
-	}
-	for i, want := range fetched.Wanted {
-		obj, err := object(want)
-		if err != nil {
+		b.splits++
+		mid := len(oids) / 2
+		if err := b.fetchInto(s, oids[:mid]); err != nil {
 			return err
 		}
+		return b.fetchInto(s, oids[mid:])
+	}
+	if err != nil {
+		return err
+	}
+	if len(fetched.wanted) != len(oids) {
+		return unexpected(fetched)
+	}
+	for i, obj := range fetched.wanted {
 		if obj.ObjectID() != oids[i] {
-			return unexpected(want)
+			return unexpected(obj)
 		}
 		if err := b.put(oids[i], obj); err != nil {
 			return err
 		}
 	}
-	for _, entry := range fetched.Objects {
-		if b.objects[entry.F0] != nil {
+	for _, entry := range fetched.objects {
+		if b.objects[entry.oid] != nil {
 			continue
 		}
-		obj, err := object(entry.F1)
-		if err != nil {
-			return err
-		}
-		if err := b.put(entry.F0, obj); err != nil {
+		if err := b.put(entry.oid, entry.object); err != nil {
 			return err
 		}
 	}
