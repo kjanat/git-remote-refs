@@ -214,12 +214,12 @@ func parseSignature(value []byte) (Signature, error) {
 	if zone[0] == '-' {
 		offset = -offset
 	}
-	return Signature{Name: name, Email: value[open+1 : closing], Time: timestamp, OffsetMinutes: offset}, nil
+	return Signature{Name: bytes.Clone(name), Email: bytes.Clone(value[open+1 : closing]), Time: timestamp, OffsetMinutes: offset}, nil
 }
 
 func parseCommit(format ObjectFormat, data []byte) (*Commit, error) {
 	headers, message := splitObjectHeaders(data)
-	commit := &Commit{Parents: []ObjectID{}, Message: message}
+	commit := &Commit{Parents: []ObjectID{}, Message: bytes.Clone(message)}
 	var hasTree, hasAuthor, hasCommitter bool
 	for _, header := range headers {
 		var err error
@@ -238,7 +238,7 @@ func parseCommit(format ObjectFormat, data []byte) (*Commit, error) {
 			commit.Committer, err = parseSignature(header.value)
 			hasCommitter = true
 		case string(header.key) == "encoding" && !commit.Encoding.IsPresent():
-			commit.Encoding = SomeValue(header.value)
+			commit.Encoding = SomeValue(bytes.Clone(header.value))
 		}
 		if err != nil {
 			return nil, err
@@ -257,7 +257,7 @@ func parseCommit(format ObjectFormat, data []byte) (*Commit, error) {
 
 func parseTag(format ObjectFormat, data []byte) (*Tag, error) {
 	headers, message := splitObjectHeaders(data)
-	tag := &Tag{Message: message}
+	tag := &Tag{Message: bytes.Clone(message)}
 	var hasTarget, hasTargetKind, hasName bool
 	for _, header := range headers {
 		var err error
@@ -273,7 +273,7 @@ func parseTag(format ObjectFormat, data []byte) (*Tag, error) {
 			}
 			hasTargetKind = true
 		case string(header.key) == "tag" && !hasName:
-			tag.Name = header.value
+			tag.Name = bytes.Clone(header.value)
 			hasName = true
 		case string(header.key) == "tagger" && !tag.Tagger.IsPresent():
 			var tagger Signature
@@ -325,7 +325,7 @@ func parseTree(format ObjectFormat, data []byte) (*Tree, error) {
 			return nil, invalidEntry
 		}
 		id, _ := ObjectIDFromRaw(format, data[nul+1:end])
-		tree.Entries = append(tree.Entries, TreeEntry{Mode: mode, Name: data[space+1 : nul], ID: id})
+		tree.Entries = append(tree.Entries, TreeEntry{Mode: mode, Name: bytes.Clone(data[space+1 : nul]), ID: id})
 		data = data[end:]
 	}
 	return tree, nil

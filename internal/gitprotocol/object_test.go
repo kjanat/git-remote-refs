@@ -3,6 +3,7 @@ package gitprotocol
 import (
 	"bytes"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -120,5 +121,48 @@ func TestSignaturesMatchRustNumberParsing(t *testing.T) {
 	}
 	if blob, err := ParseObject(ObjectFormatSHA1, KindBlob, []byte("x")); err != nil || !bytes.Equal(blob.(*Blob).Data, []byte("x")) {
 		t.Fatalf("blob = %#v, %v", blob, err)
+	}
+}
+
+func TestParsedObjectsKeepNoReferenceToTheInflatedBuffer(t *testing.T) {
+	overwrite := func(data []byte) {
+		for index := range data {
+			data[index] = 'x'
+		}
+	}
+	commitData := []byte("tree " + treeObjectID + "\nauthor Leo K <leo@example.com> 1 +0000\ncommitter GitHub <noreply@github.com> 1 +0000\nencoding ISO-8859-1\ngpgsig " + strings.Repeat("s", 4096) + "\n\nmessage\n")
+	parsed, err := ParseObject(ObjectFormatSHA1, KindCommit, commitData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overwrite(commitData)
+	commit := parsed.(*Commit)
+	encoding, _ := commit.Encoding.Get()
+	if string(commit.Author.Name) != "Leo K" || string(commit.Author.Email) != "leo@example.com" ||
+		string(commit.Committer.Name) != "GitHub" || string(commit.Committer.Email) != "noreply@github.com" ||
+		string(encoding) != "ISO-8859-1" || string(commit.Message) != "message\n" {
+		t.Fatalf("commit shares the parsed buffer: %#v", commit)
+	}
+
+	tagData := []byte("object " + treeObjectID + "\ntype tree\ntag snapshot\nx-ignored " + strings.Repeat("h", 4096) + "\ntagger A <a@b> 0 +0000\n\nmsg\n")
+	parsed, err = ParseObject(ObjectFormatSHA1, KindTag, tagData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overwrite(tagData)
+	tag := parsed.(*Tag)
+	tagger, _ := tag.Tagger.Get()
+	if string(tag.Name) != "snapshot" || string(tag.Message) != "msg\n" || string(tagger.Name) != "A" || string(tagger.Email) != "a@b" {
+		t.Fatalf("tag shares the parsed buffer: %#v", tag)
+	}
+
+	treeData := append([]byte("100644 file\x00"), mustParseObjectID(t, treeObjectID).Bytes()...)
+	parsed, err = ParseObject(ObjectFormatSHA1, KindTree, treeData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overwrite(treeData)
+	if tree := parsed.(*Tree); string(tree.Entries[0].Name) != "file" {
+		t.Fatalf("tree shares the parsed buffer: %#v", tree)
 	}
 }
