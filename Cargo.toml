@@ -45,7 +45,7 @@ sha1                    = { version = "0.11.0", default-features = false }
 sha2                    = { version = "0.11.1", default-features = false }
 tsify                   = { version = "0.5.8", default-features = false, features = ["js"] }
 wasm-bindgen            = "=0.2.130"
-wasmtime                = { version = "51.0.0", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
+wasmtime                = { version = "52.0.0", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
 wit-bindgen             = { version = "0.64.0", default-features = false, features = ["macros", "realloc"] }
 
 [profile.dev.package.cranelift-codegen]
