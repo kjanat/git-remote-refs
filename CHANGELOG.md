@@ -4,6 +4,7 @@
 
 - The embedded WebAssembly component is 55 KiB smaller. Git pack parsing no longer pulls in generic sorting code ([#114](https://github.com/kjanat/git-remote-refs/pull/114)).
 - The Go module requires wacogo v0.8.0.
+- Release builds optimize for size, and `wasm-opt -Oz` shrinks the component further. The component drops from 260,757 to 174,264 bytes and the JavaScript package's Wasm from 355 KB to 281 KB. On a Ryzen 9 3900X, Go `NewRuntime` falls from 110–113 ms to 77–80 ms. Fetching an object from a 1.3 MB pack rises from 1.35–1.48 s to 1.76–1.86 s.
 
 ## [0.6.0] - 2026-12-19
 

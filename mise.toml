@@ -2,6 +2,7 @@
 
 [tools]
 beepboop       = "latest"                                # renovate: datasource=npm depName=@kjanat/beepboop
+binaryen       = "134.a"
 bun            = "latest"
 cargo-binstall = "1"
 cargo-nextest  = "0.9"                                   # renovate: datasource=crate depName=cargo-nextest
@@ -21,6 +22,7 @@ bin     = "wacogo-witgen"
 
 [tool_alias]
 beepboop      = "npm:@kjanat/beepboop[allow_low_downloads=true,auto_update=true,lazy_bins=beepboop]"
+binaryen      = "aqua:WebAssembly/binaryen"
 cargo-nextest = "cargo:cargo-nextest"
 kprint        = "github:kjanat/kprint"
 kfmt          = "npm:@kjanat/fmt[trust_policy_excludes=true,allow_low_downloads=true]"
@@ -101,7 +103,8 @@ vars = { cargo_locked = "{% if env.CI | default(value='false') == 'true' %} --lo
 env  = { RUSTFLAGS = "{{vars.rustflags}}" }
 run  = [
   "cargo build{{vars.cargo_locked}} --package git-remote-refs-component --profile {{vars.profile}} --target {{vars.target}}",
-  "wasm-tools component new target/{{vars.target}}/{{vars.profile}}/git_remote_refs_component.wasm | wasm-tools strip --delete '^name$' --output {{vars.component}}",
+  "wasm-opt -Oz --detect-features target/{{vars.target}}/{{vars.profile}}/git_remote_refs_component.wasm --output target/{{vars.target}}/{{vars.profile}}/git_remote_refs_component.opt.wasm",
+  "wasm-tools component new target/{{vars.target}}/{{vars.profile}}/git_remote_refs_component.opt.wasm | wasm-tools strip --delete '^name$' --output {{vars.component}}",
 ]
 
 [tasks.version]
