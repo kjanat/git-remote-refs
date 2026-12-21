@@ -116,7 +116,7 @@ The `github.com/kjanat/git-remote-refs/go` module runs the Rust core's WebAssemb
 go get github.com/kjanat/git-remote-refs/go
 ```
 
-Use `NewRuntime` to compile the embedded component once when callers need different transports, credentials or limits. Call `runtime.NewClient` again for each additional HTTP client.
+Change the import in the example to `gitremoterefs "github.com/kjanat/git-remote-refs/go"`. The root module has no runtime API. Use `NewRuntime` to compile the embedded component once when callers need different transports, credentials or limits. Call `runtime.NewClient` again for each additional HTTP client.
 
 ```go
 runtime, err := gitremoterefs.NewRuntime(ctx)
