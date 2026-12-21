@@ -284,3 +284,20 @@ func TestRestrictIntersectsPreviousAndRequestedCoverage(t *testing.T) {
 		t.Fatalf("Restrict(nil) = %#v, %v", unchanged, err)
 	}
 }
+
+func TestParsingAV2RefWithManySpacesAllocatesLessThanTheRecord(t *testing.T) {
+	record := objectA + " refs/tags/v1" + strings.Repeat(" ", 60_000) + "peeled:" + objectB
+	body := packetLines(record)
+	var list RefList
+	var err error
+	allocated := bytesAllocatedBy(func() { list, err = lsRefsResponse(t, body, nil) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tag, _ := list.Get("refs/tags/v1"); tag.Peeled != SomeValue(mustParseObjectID(t, objectB)) {
+		t.Fatalf("tag = %#v", tag)
+	}
+	if allocated > uint64(len(record)) {
+		t.Errorf("parsing a %d-byte ref record allocated %d bytes", len(record), allocated)
+	}
+}

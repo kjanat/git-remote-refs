@@ -314,11 +314,11 @@ func ParseLsRefs(capabilities Capabilities, response HTTPResponse, prefixes []st
 		if !more {
 			break
 		}
-		fields := bytes.Split(line, []byte(" "))
-		if len(fields) < 2 {
+		firstField, rest, hasName := bytes.Cut(line, []byte(" "))
+		if !hasName {
 			return RefList{}, protocolViolation("short ref record")
 		}
-		firstField, rawName := fields[0], fields[1]
+		rawName, rawAttributes, _ := bytes.Cut(rest, []byte(" "))
 		if len(rawName) == 0 {
 			return RefList{}, protocolViolation("empty ref name")
 		}
@@ -333,7 +333,7 @@ func ParseLsRefs(capabilities Capabilities, response HTTPResponse, prefixes []st
 		}
 		var peeled OptionalValue[ObjectID]
 		var symrefTarget OptionalValue[string]
-		for _, attribute := range fields[2:] {
+		for attribute := range bytes.SplitSeq(rawAttributes, []byte(" ")) {
 			if rawTarget, isSymref := bytes.CutPrefix(attribute, []byte("symref-target:")); isSymref {
 				target, err := utf8RefName(rawTarget)
 				if err != nil {
