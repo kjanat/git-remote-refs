@@ -32,6 +32,9 @@ wasm-bindgen  = "github:wasm-bindgen/wasm-bindgen"
 experimental                        = true
 idiomatic_version_file_enable_tools = ["go", "rust", "node", "bun"]
 
+[wrappers]
+actionlint = { command = "npx", args = ["-y", "--allow-remote=all", "https://pkg.pr.new/@kjanat/actionlint@master"] }
+
 [vars]
 target    = "wasm32-unknown-unknown"
 profile   = "release"
