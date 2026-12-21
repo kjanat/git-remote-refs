@@ -102,9 +102,9 @@ depends = "wasm-bindgen:build"
 vars = { cargo_locked = "{% if env.CI | default(value='false') == 'true' %} --locked{% endif %}" }
 env  = { RUSTFLAGS = "{{vars.rustflags}}" }
 run  = [
-  "cargo build{{vars.cargo_locked}} --package git-remote-refs-component --profile {{vars.profile}} --target {{vars.target}}",
-  "wasm-opt -Oz --detect-features target/{{vars.target}}/{{vars.profile}}/git_remote_refs_component.wasm --output target/{{vars.target}}/{{vars.profile}}/git_remote_refs_component.opt.wasm",
-  "wasm-tools component new target/{{vars.target}}/{{vars.profile}}/git_remote_refs_component.opt.wasm | wasm-tools strip --delete '^name$' --output {{vars.component}}",
+  "cargo build{{vars.cargo_locked}} --package git-remote-refs-component --profile component --target {{vars.target}}",
+  "wasm-opt -Oz --detect-features target/{{vars.target}}/component/git_remote_refs_component.wasm --output target/{{vars.target}}/component/git_remote_refs_component.opt.wasm",
+  "wasm-tools component new target/{{vars.target}}/component/git_remote_refs_component.opt.wasm | wasm-tools strip --delete '^name$' --output {{vars.component}}",
 ]
 
 [tasks.version]
