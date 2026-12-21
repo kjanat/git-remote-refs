@@ -193,7 +193,7 @@ func parseSignature(value []byte) (Signature, error) {
 	}
 	closing := open + closeOffset
 	name, _ := bytes.CutSuffix(value[:open], []byte(" "))
-	parts := bytes.Split(trimRustASCIIWhitespace(value[closing+1:]), []byte(" "))
+	parts := bytes.SplitN(trimRustASCIIWhitespace(value[closing+1:]), []byte(" "), 3)
 	if len(parts) != 2 {
 		return Signature{}, invalidSignature
 	}

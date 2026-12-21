@@ -168,6 +168,24 @@ func TestParsedObjectsKeepNoReferenceToTheInflatedBuffer(t *testing.T) {
 	}
 }
 
+func bytesAllocatedBy(run func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	run()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+func TestRejectingASignatureWithManySpacesAllocatesLessThanTheObject(t *testing.T) {
+	data := []byte("tree " + treeObjectID + "\nauthor A <a@b> 0 " + strings.Repeat(" ", 1_000_000) + "+0000\ncommitter A <a@b> 0 +0000\n\nmessage\n")
+	var err error
+	allocated := bytesAllocatedBy(func() { _, err = ParseObject(ObjectFormatSHA1, KindCommit, data) })
+	requireProtocolError(t, err, protocolViolationValue("invalid signature"))
+	if allocated > uint64(len(data)) {
+		t.Errorf("rejecting a %d-byte commit allocated %d bytes", len(data), allocated)
+	}
+}
+
 func TestParsingObjectHeadersAllocatesLessThanTheObject(t *testing.T) {
 	ignored := strings.Repeat("x\n", 1_000_000)
 	for _, tc := range []struct {
