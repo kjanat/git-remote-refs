@@ -1,5 +1,5 @@
-github.com/kjanat/wacogo v0.7.1 h1:MRzxGvZH/Jdv/J8jAuz8TkWCbFTaPxqQbB/1R3sqJ9k=
-github.com/kjanat/wacogo v0.7.1/go.mod h1:vE1IILn72h1PJMtPAe8IiF7ApFvZOC2DmbSbb3k94xE=
+github.com/kjanat/wacogo v0.8.0 h1:VfUqaP6K1dv0OQjTEjOIpqR9vk9RIWMU2Pg9lE+8sRc=
+github.com/kjanat/wacogo v0.8.0/go.mod h1:LWqgrbrYUl2/LGlOzIOVBHE8r9rC0wXeDNuCJMfNmkg=
 github.com/kjanat/wazero v1.12.4 h1:vzVY8eDC83mFWYw0RDchewvf5UsDw7j+PwE4aiVrBBc=
 github.com/kjanat/wazero v1.12.4/go.mod h1:Dw/Oz6UCLhiEWj6IXR5jUMtVwdogBS5De6FqDek6r8I=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
