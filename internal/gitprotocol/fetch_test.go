@@ -98,17 +98,17 @@ func TestParseFetchReportsMissingWantsAndChecksFormatFirst(t *testing.T) {
 	body = append(body, "0000"...)
 	response := HTTPResponse{Status: 200, ContentType: SomeValue(resultContentType), Body: body}
 	blobID := ComputeObjectID(ObjectFormatSHA1, KindBlob, blob)
-	fetched, err := ParseFetch(capabilities, response, []ObjectID{blobID, blobID}, DefaultLimits())
+	fetched, err := ParseFetch(t.Context(), capabilities, response, []ObjectID{blobID, blobID}, DefaultLimits())
 	if err != nil || len(fetched.Wanted) != 2 || len(fetched.Objects) != 1 || fetched.Wanted[0].ID != blobID {
 		t.Fatalf("fetched = %#v, %v", fetched, err)
 	}
 	missing := mustParseObjectID(t, objectA)
-	_, err = ParseFetch(capabilities, response, []ObjectID{blobID, missing}, DefaultLimits())
+	_, err = ParseFetch(t.Context(), capabilities, response, []ObjectID{blobID, missing}, DefaultLimits())
 	requireProtocolError(t, err, Error{Code: ErrorCodeMissingObject, Detail: objectA})
-	_, err = ParseFetch(capabilities, HTTPResponse{Status: 200, ContentType: SomeValue(resultContentType), Body: []byte("garbage")}, []ObjectID{mustParseObjectID(t, strings.Repeat("a", 64))}, DefaultLimits())
+	_, err = ParseFetch(t.Context(), capabilities, HTTPResponse{Status: 200, ContentType: SomeValue(resultContentType), Body: []byte("garbage")}, []ObjectID{mustParseObjectID(t, strings.Repeat("a", 64))}, DefaultLimits())
 	requireProtocolError(t, err, Error{Code: ErrorCodeUnsupportedObjectFormat})
 	invalidCommit := sha1PackFromEntries(fullPackEntry(t, 1, []byte("not a commit")))
 	body = append(packetLine([]byte("packfile\n")), packetLine(append([]byte{1}, invalidCommit...))...)
-	_, err = ParseFetch(capabilities, HTTPResponse{Status: 200, ContentType: SomeValue(resultContentType), Body: append(body, "0000"...)}, []ObjectID{blobID}, DefaultLimits())
+	_, err = ParseFetch(t.Context(), capabilities, HTTPResponse{Status: 200, ContentType: SomeValue(resultContentType), Body: append(body, "0000"...)}, []ObjectID{blobID}, DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("commit without tree"))
 }

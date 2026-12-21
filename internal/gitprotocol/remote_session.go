@@ -1,6 +1,9 @@
 package gitprotocol
 
-import "slices"
+import (
+	"context"
+	"slices"
+)
 
 type listingSlot interface{ sealedListingSlot() }
 
@@ -185,7 +188,7 @@ func (session *RemoteSession) FetchRequest(oids []string) (HTTPRequest, error) {
 	return session.remote.FetchRequest(capabilities, wants)
 }
 
-func (session *RemoteSession) AcceptFetch(response HTTPResponse, oids []string) (Fetched, error) {
+func (session *RemoteSession) AcceptFetch(ctx context.Context, response HTTPResponse, oids []string) (Fetched, error) {
 	wants, err := parseWantedObjectIDs(oids)
 	if err != nil {
 		return Fetched{}, err
@@ -194,7 +197,7 @@ func (session *RemoteSession) AcceptFetch(response HTTPResponse, oids []string) 
 	if err != nil {
 		return Fetched{}, err
 	}
-	return ParseFetch(capabilities, response, wants, DefaultLimits())
+	return ParseFetch(ctx, capabilities, response, wants, DefaultLimits())
 }
 
 func CandidatesForName(name string) ([]string, error) {

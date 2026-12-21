@@ -297,7 +297,7 @@ func TestPacksWithoutTheWantedObjectAreRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = ParseFetch(capabilities, exchangeWithGitHTTPBackend(t, request, true), []ObjectID{main}, DefaultLimits())
+	_, err = ParseFetch(t.Context(), capabilities, exchangeWithGitHTTPBackend(t, request, true), []ObjectID{main}, DefaultLimits())
 	requireProtocolError(t, err, Error{Code: ErrorCodeMissingObject, Detail: main.String()})
 }
 
@@ -316,7 +316,7 @@ func TestFetchesEveryObjectOfAFullHistoryPack(t *testing.T) {
 	}
 	writer.flush()
 	request := fixtureRemote(t, "nofilter").post(writer.finish())
-	fetched, err := ParseFetch(capabilities, exchangeWithGitHTTPBackend(t, request, true), []ObjectID{main}, DefaultLimits())
+	fetched, err := ParseFetch(t.Context(), capabilities, exchangeWithGitHTTPBackend(t, request, true), []ObjectID{main}, DefaultLimits())
 	if err != nil {
 		t.Fatal(err)
 	}

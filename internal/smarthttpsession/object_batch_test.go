@@ -3,10 +3,12 @@ package smarthttpsession
 import (
 	"bytes"
 	"compress/zlib"
+	"context"
 	"crypto/sha1"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -135,5 +137,35 @@ func TestObjectBatchChargesEachRetainedObjectOnceAcrossPacks(t *testing.T) {
 	requireLimitExceeded(t, batch.fetch(session, []string{emptyID}), "batch object bytes")
 	if batch.objects[fileID] != nil || batch.retainedBytes != MaximumBatchRetainedBytes-int64(len(file))+1 {
 		t.Fatal("retained an over-budget extra blob")
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestGetObjectsFailsWhenCancelledAfterTheResponseArrives(t *testing.T) {
+	blob := []byte("one\n")
+	reply := packfileReply(t, blob)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		header := http.Header{"Content-Type": {"application/x-git-upload-pack-advertisement"}}
+		body := append(packetLine([]byte("version 2\n")), packetLine([]byte("fetch=shallow\n"))...)
+		body = append(body, "0000"...)
+		if r.Method == http.MethodPost {
+			cancel()
+			header.Set("Content-Type", "application/x-git-upload-pack-result")
+			body = reply
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(bytes.NewReader(body)), Request: r}, nil
+	})
+	session, err := Open(ctx, &http.Client{Transport: transport}, 1<<20, "https://example.com/repository.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects, err := session.GetObjects([]string{blobID(blob)})
+	if !errors.Is(err, context.Canceled) || objects != nil {
+		t.Fatalf("GetObjects = %v, %v, want context.Canceled", objects, err)
 	}
 }

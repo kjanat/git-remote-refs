@@ -156,7 +156,7 @@ func fetchFixture(t *testing.T, name string, wants ...ObjectID) (Fetched, error)
 	if err != nil {
 		return Fetched{}, err
 	}
-	return ParseFetch(capabilities, exchangeWithGitHTTPBackend(t, request, true), wants, DefaultLimits())
+	return ParseFetch(t.Context(), capabilities, exchangeWithGitHTTPBackend(t, request, true), wants, DefaultLimits())
 }
 
 func fetchedObjectByID(t *testing.T, fetched Fetched, id ObjectID) Object {

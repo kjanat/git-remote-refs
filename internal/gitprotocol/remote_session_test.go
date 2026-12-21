@@ -326,7 +326,7 @@ func fetchWithSession(t *testing.T, name string, oids ...string) (Fetched, error
 	if err != nil {
 		return Fetched{}, err
 	}
-	return session.AcceptFetch(exchangeWithGitHTTPBackend(t, request, true), oids)
+	return session.AcceptFetch(t.Context(), exchangeWithGitHTTPBackend(t, request, true), oids)
 }
 
 func TestRemoteSessionFetchesUppercaseIDs(t *testing.T) {
@@ -419,7 +419,7 @@ func TestRejectsAFetchFromAnOldFormatBeforeDecodingThePack(t *testing.T) {
 	if err := session.AcceptDiscovery(exchangeWithGitHTTPBackend(t, discovery, true)); err != nil {
 		t.Fatal(err)
 	}
-	_, err = session.AcceptFetch(reply, wants)
+	_, err = session.AcceptFetch(t.Context(), reply, wants)
 	requireProtocolError(t, err, Error{Code: ErrorCodeUnsupportedObjectFormat})
 }
 
@@ -441,11 +441,11 @@ func TestRefusesWorkBeforeDiscovery(t *testing.T) {
 	requireProtocolError(t, session.AcceptList(reply), notReady)
 	_, err = session.FetchRequest(oid)
 	requireProtocolError(t, err, notReady)
-	_, err = session.AcceptFetch(reply, oid)
+	_, err = session.AcceptFetch(t.Context(), reply, oid)
 	requireProtocolError(t, err, notReady)
 	_, err = session.FetchRequest(nil)
 	requireProtocolError(t, err, Error{Code: ErrorCodeInvalidObjectID})
-	_, err = session.AcceptFetch(reply, nil)
+	_, err = session.AcceptFetch(t.Context(), reply, nil)
 	requireProtocolError(t, err, Error{Code: ErrorCodeInvalidObjectID})
 	_, err = session.FetchRequest([]string{"abc"})
 	requireProtocolError(t, err, Error{Code: ErrorCodeInvalidObjectID})
@@ -471,16 +471,16 @@ func TestReportsEveryErrorKind(t *testing.T) {
 	session := discoverFixtureSession(t, "sha1", true)
 	main := []string{fixtureRevision(t, "sha1", "main").String()}
 	empty := append([]byte("PACK\x00\x00\x00\x02\x00\x00\x00\x00"), make([]byte, 20)...)
-	_, err = session.AcceptFetch(packfileResponse(empty), main)
+	_, err = session.AcceptFetch(t.Context(), packfileResponse(empty), main)
 	requireProtocolError(t, err, Error{Code: ErrorCodeChecksumMismatch})
 	huge := append([]byte("PACK\x00\x00\x00\x02\x00\x03\x0d\x40"), make([]byte, 20)...)
-	_, err = session.AcceptFetch(packfileResponse(huge), main)
+	_, err = session.AcceptFetch(t.Context(), packfileResponse(huge), main)
 	requireProtocolError(t, err, Error{Code: ErrorCodeLimitExceeded, Detail: "object count"})
 	request, err := session.FetchRequest([]string{fixtureRevision(t, "sha1", "main~1").String()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = session.AcceptFetch(exchangeWithGitHTTPBackend(t, request, true), main)
+	_, err = session.AcceptFetch(t.Context(), exchangeWithGitHTTPBackend(t, request, true), main)
 	requireProtocolError(t, err, Error{Code: ErrorCodeMissingObject, Detail: main[0]})
 }
 

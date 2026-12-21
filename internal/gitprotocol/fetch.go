@@ -1,6 +1,9 @@
 package gitprotocol
 
-import "bytes"
+import (
+	"bytes"
+	"context"
+)
 
 type IdentifiedObject struct {
 	ID     ObjectID
@@ -132,7 +135,7 @@ func readSidebandPack(reader *packetReader) ([]byte, error) {
 	}
 }
 
-func ParseFetch(capabilities Capabilities, response HTTPResponse, wants []ObjectID, limits Limits) (Fetched, error) {
+func ParseFetch(ctx context.Context, capabilities Capabilities, response HTTPResponse, wants []ObjectID, limits Limits) (Fetched, error) {
 	body, err := successfulResponseBody(response, resultContentType)
 	if err != nil {
 		return Fetched{}, err
@@ -147,13 +150,18 @@ func ParseFetch(capabilities Capabilities, response HTTPResponse, wants []Object
 	if err != nil {
 		return Fetched{}, err
 	}
-	packed, err := parsePack(format, pack, limits)
+	packed, err := parsePack(ctx, format, pack, limits)
 	if err != nil {
 		return Fetched{}, err
 	}
 	objects := make([]IdentifiedObject, len(packed))
 	byID := make(map[ObjectID]Object, len(packed))
 	for index, entry := range packed {
+		if index%cancellationCheckInterval == 0 {
+			if err := ctx.Err(); err != nil {
+				return Fetched{}, err
+			}
+		}
 		object, err := ParseObject(format, entry.kind, entry.data)
 		if err != nil {
 			return Fetched{}, err
@@ -168,6 +176,9 @@ func ParseFetch(capabilities Capabilities, response HTTPResponse, wants []Object
 			return Fetched{}, missingObject(want)
 		}
 		wanted[index] = IdentifiedObject{ID: want, Object: object}
+	}
+	if err := ctx.Err(); err != nil {
+		return Fetched{}, err
 	}
 	return Fetched{Wanted: wanted, Objects: objects}, nil
 }

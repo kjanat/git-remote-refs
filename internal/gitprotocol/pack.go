@@ -3,6 +3,7 @@ package gitprotocol
 import (
 	"bytes"
 	"compress/zlib"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -197,7 +198,9 @@ func applyDelta(base, delta []byte, budget *objectSizeBudget) ([]byte, error) {
 	return output, nil
 }
 
-func parsePack(format ObjectFormat, pack []byte, limits Limits) ([]packedObject, error) {
+const cancellationCheckInterval = 64
+
+func parsePack(ctx context.Context, format ObjectFormat, pack []byte, limits Limits) ([]packedObject, error) {
 	trailerLength := format.RawLength()
 	if len(pack) < 12+trailerLength || !bytes.Equal(pack[:4], []byte("PACK")) {
 		return nil, protocolViolation("invalid pack header")
@@ -224,6 +227,11 @@ func parsePack(format ObjectFormat, pack []byte, limits Limits) ([]packedObject,
 	startByIndex := make([]int, 0, count)
 	position := 12
 	for index := range int(count) {
+		if index%cancellationCheckInterval == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		start := position
 		first, err := readPackByte(content, &position)
 		if err != nil {
@@ -331,6 +339,11 @@ func parsePack(format ObjectFormat, pack []byte, limits Limits) ([]packedObject,
 	}
 	unresolved := len(pending)
 	for next := 0; next < len(resolvedIndexes); next++ {
+		if next%cancellationCheckInterval == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		baseIndex := resolvedIndexes[next]
 		waiters := waitingOnOffset[startByIndex[baseIndex]]
 		delete(waitingOnOffset, startByIndex[baseIndex])

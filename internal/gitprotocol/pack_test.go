@@ -3,8 +3,10 @@ package gitprotocol
 import (
 	"bytes"
 	"compress/zlib"
+	"context"
 	"crypto/sha1"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -56,7 +58,7 @@ func TestResolvesOffsetAndRefDeltas(t *testing.T) {
 	offsetDelta = append(offsetDelta, zlibCompress(t, deltaTestInstructions())...)
 	refDelta := append(packObjectHeader(7, len(deltaTestInstructions())), baseID.Bytes()...)
 	refDelta = append(refDelta, zlibCompress(t, deltaTestInstructions())...)
-	objects, err := parsePack(ObjectFormatSHA1, sha1PackFromEntries(base, offsetDelta, refDelta), DefaultLimits())
+	objects, err := parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(base, offsetDelta, refDelta), DefaultLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +80,7 @@ func TestResolvesRefDeltaBeforeItsBase(t *testing.T) {
 	baseID := ComputeObjectID(ObjectFormatSHA1, KindBlob, deltaTestBase)
 	refDelta := append(packObjectHeader(7, len(deltaTestInstructions())), baseID.Bytes()...)
 	refDelta = append(refDelta, zlibCompress(t, deltaTestInstructions())...)
-	objects, err := parsePack(ObjectFormatSHA1, sha1PackFromEntries(refDelta, fullPackEntry(t, 3, deltaTestBase)), DefaultLimits())
+	objects, err := parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(refDelta, fullPackEntry(t, 3, deltaTestBase)), DefaultLimits())
 	if err != nil || len(objects) != 2 {
 		t.Fatalf("objects = %#v, %v", objects, err)
 	}
@@ -110,7 +112,7 @@ func TestResolvesLongRefDeltaChainsListedBeforeTheirBases(t *testing.T) {
 	entries = append(entries, fullPackEntry(t, 3, blobs[0]))
 	pack := sha1PackFromEntries(entries...)
 	started := time.Now()
-	objects, err := parsePack(ObjectFormatSHA1, pack, DefaultLimits())
+	objects, err := parsePack(t.Context(), ObjectFormatSHA1, pack, DefaultLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +154,7 @@ func TestResolvesDistantOffsetDeltasInVersion3Packs(t *testing.T) {
 	trailer := len(packed) - sha1.Size
 	checksum := sha1.Sum(packed[:trailer])
 	packed = append(packed[:trailer], checksum[:]...)
-	objects, err := parsePack(ObjectFormatSHA1, packed, DefaultLimits())
+	objects, err := parsePack(t.Context(), ObjectFormatSHA1, packed, DefaultLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,12 +167,12 @@ func TestResolvesDistantOffsetDeltasInVersion3Packs(t *testing.T) {
 func TestEnforcesTotalSizeAcrossObjects(t *testing.T) {
 	tight := DefaultLimits()
 	tight.MaxTotalSize = uint64(len(deltaTestBase)*2 - 1)
-	_, err := parsePack(ObjectFormatSHA1, sha1PackFromEntries(fullPackEntry(t, 3, deltaTestBase), fullPackEntry(t, 3, deltaTestBase)), tight)
+	_, err := parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(fullPackEntry(t, 3, deltaTestBase), fullPackEntry(t, 3, deltaTestBase)), tight)
 	requireProtocolError(t, err, Error{Code: ErrorCodeLimitExceeded, Detail: "total object size"})
 }
 
 func TestReadsEmptyObjects(t *testing.T) {
-	objects, err := parsePack(ObjectFormatSHA1, sha1PackFromEntries(fullPackEntry(t, 3, nil)), DefaultLimits())
+	objects, err := parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(fullPackEntry(t, 3, nil)), DefaultLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,59 +185,59 @@ func TestReadsEmptyObjects(t *testing.T) {
 func TestRejectsCorruptionAndEnforcesLimits(t *testing.T) {
 	corrupt := sha1PackFromEntries(fullPackEntry(t, 3, deltaTestBase))
 	corrupt[14] ^= 1
-	_, err := parsePack(ObjectFormatSHA1, corrupt, DefaultLimits())
+	_, err := parsePack(t.Context(), ObjectFormatSHA1, corrupt, DefaultLimits())
 	requireProtocolError(t, err, Error{Code: ErrorCodeChecksumMismatch})
 
 	small := DefaultLimits()
 	small.MaxObjectSize = 4
-	_, err = parsePack(ObjectFormatSHA1, sha1PackFromEntries(fullPackEntry(t, 3, deltaTestBase)), small)
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(fullPackEntry(t, 3, deltaTestBase)), small)
 	requireProtocolError(t, err, Error{Code: ErrorCodeLimitExceeded, Detail: "object size"})
 
 	few := DefaultLimits()
 	few.MaxObjects = 0
-	_, err = parsePack(ObjectFormatSHA1, sha1PackFromEntries(fullPackEntry(t, 3, deltaTestBase)), few)
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(fullPackEntry(t, 3, deltaTestBase)), few)
 	requireProtocolError(t, err, Error{Code: ErrorCodeLimitExceeded, Detail: "object count"})
 
 	missing := append(packObjectHeader(7, len(deltaTestInstructions())), bytes.Repeat([]byte{9}, 20)...)
 	missing = append(missing, zlibCompress(t, deltaTestInstructions())...)
-	_, err = parsePack(ObjectFormatSHA1, sha1PackFromEntries(missing), DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(missing), DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("delta base missing from pack"))
 
 	wrongSize := append(packObjectHeader(3, len(deltaTestBase)+1), zlibCompress(t, deltaTestBase)...)
-	_, err = parsePack(ObjectFormatSHA1, sha1PackFromEntries(wrongSize), DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(wrongSize), DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("invalid compressed object"))
 	shortSize := append(packObjectHeader(3, len(deltaTestBase)-1), zlibCompress(t, deltaTestBase)...)
-	_, err = parsePack(ObjectFormatSHA1, sha1PackFromEntries(shortSize), DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(shortSize), DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("invalid compressed object"))
 	badChecksum := fullPackEntry(t, 3, deltaTestBase)
 	badChecksum[len(badChecksum)-1] ^= 1
-	_, err = parsePack(ObjectFormatSHA1, sha1PackFromEntries(badChecksum), DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(badChecksum), DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("invalid compressed object"))
 
-	_, err = parsePack(ObjectFormatSHA1, []byte("PACK\x00\x00\x00\x04\x00\x00\x00\x00aaaaaaaaaaaaaaaaaaaa"), DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, []byte("PACK\x00\x00\x00\x04\x00\x00\x00\x00aaaaaaaaaaaaaaaaaaaa"), DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("unsupported pack version"))
-	_, err = parsePack(ObjectFormatSHA1, []byte("PACK"), DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, []byte("PACK"), DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("invalid pack header"))
-	_, err = parsePack(ObjectFormatSHA1, sha1PackFromEntries(fullPackEntry(t, 5, deltaTestBase)), DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(fullPackEntry(t, 5, deltaTestBase)), DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("invalid object type"))
 	trailing := append(fullPackEntry(t, 3, deltaTestBase), 0)
-	_, err = parsePack(ObjectFormatSHA1, sha1PackFromEntries(trailing), DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(trailing), DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("unexpected data after pack objects"))
 	truncated := binary.BigEndian.AppendUint32([]byte("PACK\x00\x00\x00\x02"), 2)
 	truncated = append(truncated, fullPackEntry(t, 3, deltaTestBase)...)
 	checksum := sha1.Sum(truncated)
-	_, err = parsePack(ObjectFormatSHA1, append(truncated, checksum[:]...), DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, append(truncated, checksum[:]...), DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("truncated pack"))
 	overflow := sha1PackFromEntries(append([]byte{0xb0}, bytes.Repeat([]byte{0xff}, 9)...))
-	_, err = parsePack(ObjectFormatSHA1, overflow, DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, overflow, DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("size overflow"))
 	tooFar := append(packObjectHeader(6, len(deltaTestInstructions())), 13)
 	tooFar = append(tooFar, zlibCompress(t, deltaTestInstructions())...)
-	_, err = parsePack(ObjectFormatSHA1, sha1PackFromEntries(tooFar), DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(tooFar), DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("invalid delta base offset"))
 	hugeOffset := append(packObjectHeader(6, len(deltaTestInstructions())), bytes.Repeat([]byte{0xff}, 10)...)
 	hugeOffset = append(hugeOffset, 0x7f)
-	_, err = parsePack(ObjectFormatSHA1, sha1PackFromEntries(hugeOffset), DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, sha1PackFromEntries(hugeOffset), DefaultLimits())
 	requireProtocolError(t, err, protocolViolationValue("invalid delta base offset"))
 }
 
@@ -280,10 +282,19 @@ func TestPackHashesSHA256Trailers(t *testing.T) {
 	hasher := newObjectHasher(ObjectFormatSHA256)
 	hasher.Write(pack)
 	pack = hasher.Sum(pack)
-	objects, err := parsePack(ObjectFormatSHA256, pack, DefaultLimits())
+	objects, err := parsePack(t.Context(), ObjectFormatSHA256, pack, DefaultLimits())
 	if err != nil || len(objects) != 1 || objects[0].id != ComputeObjectID(ObjectFormatSHA256, KindBlob, deltaTestBase) {
 		t.Fatalf("objects = %#v, %v", objects, err)
 	}
-	_, err = parsePack(ObjectFormatSHA1, pack, DefaultLimits())
+	_, err = parsePack(t.Context(), ObjectFormatSHA1, pack, DefaultLimits())
 	requireProtocolError(t, err, Error{Code: ErrorCodeChecksumMismatch})
+}
+
+func TestParsePackStopsWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	objects, err := parsePack(ctx, ObjectFormatSHA1, sha1PackFromEntries(fullPackEntry(t, 3, deltaTestBase)), DefaultLimits())
+	if !errors.Is(err, context.Canceled) || objects != nil {
+		t.Fatalf("parsePack = %v, %v, want context.Canceled", objects, err)
+	}
 }

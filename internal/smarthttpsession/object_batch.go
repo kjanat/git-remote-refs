@@ -175,7 +175,7 @@ func (batch *objectBatch) fetchInto(session *Session, oids []string) error {
 	if err != nil {
 		return err
 	}
-	fetched, err := session.remote.AcceptFetch(response, oids)
+	fetched, err := session.remote.AcceptFetch(session.ctx, response, oids)
 	var failure *gitprotocol.Error
 	if errors.As(err, &failure) && failure.Code == gitprotocol.ErrorCodeMissingObject && len(oids) > 1 {
 		// Git's tree:0 filter can omit an explicit tree want when its commit is also wanted.
