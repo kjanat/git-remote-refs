@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add the Go module `github.com/kjanat/git-remote-refs`. It implements the protocol in Go with only the standard library and offers the `Client` and `Session` methods of `github.com/kjanat/git-remote-refs/go`. `New(httpClient)` and `NewWithOptions(httpClient, options)` take no context, and the clients hold no resources to close. The module in `go/` keeps the WebAssembly component runtime.
+
 ## [0.6.2] - 2026-12-21
 
 - Release builds optimize for size, and `wasm-opt -Oz` shrinks the component further. Inflate and SHA hashing build at `opt-level = 3`. The component drops from 260,757 to 183,919 bytes and the JavaScript package's Wasm from 355 KB to 283 KB. On a Ryzen 9 3900X, Go `NewRuntime` falls from 110–111 ms to 86 ms. Fetching an object from a 1.3 MB pack takes 1.38–1.40 s.

@@ -1,11 +1,11 @@
 # git-remote-refs
 
 [![GitHub release](https://img.shields.io/github/v/release/kjanat/git-remote-refs?logo=github&logoColor=white&label=release&labelColor=181717&color=black)](https://github.com/kjanat/git-remote-refs/releases/latest)
-[![Go module version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fproxy.golang.org%2Fgithub.com%2Fkjanat%2Fgit-remote-refs%2Fgo%2F%40latest&query=%24.Version&label=go&logo=go&logoColor=white&labelColor=00ADD8&color=black)](https://pkg.go.dev/github.com/kjanat/git-remote-refs/go)
+[![Go module version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fproxy.golang.org%2Fgithub.com%2Fkjanat%2Fgit-remote-refs%2F%40latest&query=%24.Version&label=go&logo=go&logoColor=white&labelColor=00ADD8&color=black)](https://pkg.go.dev/github.com/kjanat/git-remote-refs)
 [![NPM](https://img.shields.io/npm/v/git-remote-refs?logo=npm&labelColor=CB3837&color=black)](https://npm.im/git-remote-refs)
 [![Crates.io](https://img.shields.io/crates/v/git-remote-refs?logo=rust&labelColor=B7410E&color=black)](https://crates.io/crates/git-remote-refs)
 
-Look up branches and tags, follow annotated tags and fetch individual Git objects over smart HTTP without cloning a repository. One Rust core powers all four platforms.
+Look up branches and tags, follow annotated tags and fetch individual Git objects over smart HTTP without cloning a repository. A Rust core powers the crate, the npm package and the WebAssembly component. The Go module implements the same protocol in Go.
 
 ## Rust
 
@@ -50,7 +50,7 @@ See the [CLI guide](https://github.com/kjanat/git-remote-refs/blob/master/docs/j
 
 ## Go
 
-Follow two release tags to their commits in one batch. If you have tag names instead of object IDs, [list and fetch them in one session](https://github.com/kjanat/git-remote-refs/blob/master/docs/go.md#list-and-fetch-in-one-session) to share discovery.
+The [Go module](https://github.com/kjanat/git-remote-refs/blob/master/docs/go.md) depends only on the standard library. Follow two release tags to their commits in one batch. If you have tag names instead of object IDs, [list and fetch them in one session](https://github.com/kjanat/git-remote-refs/blob/master/docs/go.md#list-and-fetch-in-one-session) to share discovery.
 
 ```go
 const repo = "https://github.com/kjanat/actionlint.git"
