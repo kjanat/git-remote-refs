@@ -65,6 +65,16 @@ The component build removes core Wasm debug names because Rust includes
 version-dependent hashes in them. A version bump alone should leave the
 embedded component unchanged.
 
+For a patch release, CI also loads the preceding stable release's component
+from its tag using the candidate Go module's `LoadRuntime`. If this fails
+because the WIT interface changed incompatibly, prepare a minor release and
+document the migration instead. To check a proposed patch locally (with release
+tags available), run:
+
+```sh
+mise exec -- bash .github/scripts/check-go-patch.sh 0.7.1
+```
+
 Both registries use GitHub Actions OIDC from `release.yml` through the
 `crates-io` and `npm` environments. Publishing stops if authentication fails.
 

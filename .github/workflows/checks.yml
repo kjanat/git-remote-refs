@@ -26,6 +26,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: kjanat/mise-action@v6
@@ -64,6 +65,11 @@ jobs:
           NPM_TEST_ARCHIVE: ${{ steps.npm.outputs.archive }}
           NPM_TEST_INTEGRITY: ${{ steps.npm.outputs.integrity }}
         run: mise run test
+
+      - name: Check the previous release component for Go patches
+        run: |
+          version=$(node -p "require('./package.json').version")
+          mise exec -- bash .github/scripts/check-go-patch.sh "${version}"
 
       - name: Package
         env: { packages: *pkgs }
