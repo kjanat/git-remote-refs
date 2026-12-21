@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-21
+
 - The embedded WebAssembly component is 55 KiB smaller. Git pack parsing no longer pulls in generic sorting code ([#114](https://github.com/kjanat/git-remote-refs/pull/114)).
 - The Go module requires wacogo v0.8.0.
 
@@ -83,7 +85,8 @@
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/kjanat/git-remote-refs/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/kjanat/git-remote-refs/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/kjanat/git-remote-refs/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/kjanat/git-remote-refs/compare/v0.5.0...v0.5.1
