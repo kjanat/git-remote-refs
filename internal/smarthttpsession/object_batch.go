@@ -195,22 +195,21 @@ func (batch *objectBatch) fetchInto(session *Session, oids []string) error {
 	if len(fetched.Wanted) != len(oids) {
 		return fmt.Errorf("git-remote-refs: fetch returned %d wanted objects for %d wants", len(fetched.Wanted), len(oids))
 	}
-	for index := range fetched.Wanted {
-		entry := &fetched.Wanted[index]
-		if entry.ID.String() != oids[index] {
-			return fmt.Errorf("git-remote-refs: fetch returned %s for want %s", entry.ID, oids[index])
+	// Each kept entry is a copy, so the fetched slices and the skipped duplicates in them become garbage.
+	for index, wanted := range fetched.Wanted {
+		if wanted.ID.String() != oids[index] {
+			return fmt.Errorf("git-remote-refs: fetch returned %s for want %s", wanted.ID, oids[index])
 		}
-		if err := batch.put(oids[index], entry); err != nil {
+		if err := batch.put(oids[index], &wanted); err != nil {
 			return err
 		}
 	}
-	for index := range fetched.Objects {
-		entry := &fetched.Objects[index]
-		oid := entry.ID.String()
+	for _, extra := range fetched.Objects {
+		oid := extra.ID.String()
 		if batch.objects[oid] != nil {
 			continue
 		}
-		if err := batch.put(oid, entry); err != nil {
+		if err := batch.put(oid, &extra); err != nil {
 			return err
 		}
 	}
