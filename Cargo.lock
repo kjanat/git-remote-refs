@@ -486,7 +486,7 @@ dependencies = [
 
 [[package]]
 name = "git-remote-refs"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "miniz_oxide",
  "sha1",
@@ -495,7 +495,7 @@ dependencies = [
 
 [[package]]
 name = "git-remote-refs-component"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "git-remote-refs",
  "git-remote-refs-session",
@@ -505,14 +505,14 @@ dependencies = [
 
 [[package]]
 name = "git-remote-refs-session"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "git-remote-refs",
 ]
 
 [[package]]
 name = "git-remote-refs-wasm"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "git-remote-refs",
  "git-remote-refs-session",
