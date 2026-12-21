@@ -1,5 +1,3 @@
-//go:build !gitremoterefs_pure_go_backend
-
 // Command resolve runs a GitHub lookup with a local WebAssembly component.
 package main
 

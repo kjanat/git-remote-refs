@@ -55,8 +55,8 @@ npm.auto = true
 [tasks]
 "go:generate" = { run = "go -C go generate ./..." }
 fmt           = { run = "kfmt", alias = ["f", "format"] }
-golint.run    = ["golangci-lint run ./go/...", "golangci-lint run --build-tags gitremoterefs_pure_go_backend ./go/..."]
-gotest.run    = ["go test -race ./go/...", "go test -race -tags gitremoterefs_pure_go_backend ./go/..."]
+golint.run    = ["golangci-lint run ./...", "golangci-lint run ./go/..."]
+gotest.run    = ["go test -race ./...", "go -C go test -race ./..."]
 jstest.run    = "node --test ts/index.test.ts"
 packagetest   = { run = "node --test tests/package.test.ts", depends = "build" }
 jstypes.run   = "npm exec --no -- tsrs -p tsconfig.json"

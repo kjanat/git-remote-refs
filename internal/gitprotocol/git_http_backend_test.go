@@ -34,7 +34,7 @@ func runWithGitFixtures(m *testing.M) (code int) {
 		}
 	}()
 	fixtureRoot = filepath.Join(directory, "fixtures")
-	script := exec.Command("bash", "../../../tests/fixture.sh", fixtureRoot)
+	script := exec.Command("bash", "../../tests/fixture.sh", fixtureRoot)
 	script.Stdout, script.Stderr = os.Stderr, os.Stderr
 	if err := script.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
