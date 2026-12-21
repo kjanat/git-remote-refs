@@ -12,7 +12,7 @@ import (
 	"github.com/kjanat/wacogo"
 )
 
-func TestNewRuntimeLinksOnlyTheWazeroInterpreter(t *testing.T) {
+func TestNewRuntimeLinksTheWazeroCompilerAndItsInterpreterFallback(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a linux/arm64 program")
 	}
@@ -36,11 +36,10 @@ func TestNewRuntimeLinksOnlyTheWazeroInterpreter(t *testing.T) {
 			symbols[fields[2]] = true
 		}
 	}
-	if symbols[compiler] {
-		t.Errorf("NewRuntime links the wazero compiler: %s", compiler)
-	}
-	if !symbols[interpreter] {
-		t.Errorf("NewRuntime does not link the wazero interpreter: %s", interpreter)
+	for _, symbol := range []string{compiler, interpreter} {
+		if !symbols[symbol] {
+			t.Errorf("NewRuntime program lacks %s", symbol)
+		}
 	}
 }
 

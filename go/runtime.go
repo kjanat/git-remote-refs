@@ -15,7 +15,6 @@ import (
 	"github.com/kjanat/wacogo"
 	"github.com/kjanat/wacogo/host"
 	"github.com/kjanat/wacogo/wasmparser"
-	"github.com/kjanat/wazero"
 )
 
 const gitInterface = "kjanat:git-remote-refs/git"
@@ -55,10 +54,7 @@ func NewRuntime(ctx context.Context) (*Runtime, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	engine := wacogo.NewEngineWithRuntimeConfig(ctx,
-		wazero.NewRuntimeConfigInterpreter().WithCoreFeatures(wacogo.DefaultRuntimeCoreFeatures),
-	)
-	return loadRuntime(ctx, engine, bytes.NewReader(component), true)
+	return loadRuntime(ctx, wacogo.NewEngine(ctx), bytes.NewReader(component), true)
 }
 
 // LoadRuntime loads a trusted git-remote-refs component into a caller-owned

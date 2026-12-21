@@ -3,8 +3,7 @@
 ## [Unreleased]
 
 - The embedded WebAssembly component is 55 KiB smaller. Git pack parsing no longer pulls in generic sorting code ([#114](https://github.com/kjanat/git-remote-refs/pull/114)).
-- Go’s `NewRuntime` uses the interpreter for the embedded component. In a Ryzen 9 3900X benchmark, startup fell from 127–137 ms to 16.1–16.5 ms. Peak memory for one lookup increased by about 6 MB ([#115](https://github.com/kjanat/git-remote-refs/pull/115)).
-- Go programs that create their runtime with `NewRuntime` link only the wazero interpreter. A stripped linux/arm64 program shrinks by 1.1 MB. The Go module requires wacogo v0.8.0.
+- The Go module requires wacogo v0.8.0.
 
 ## [0.6.0] - 2026-12-19
 
