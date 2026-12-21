@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
 - Add the Go module `github.com/kjanat/git-remote-refs`. It implements the protocol in Go with only the standard library and offers the `Client` and `Session` methods of `github.com/kjanat/git-remote-refs/go`. `New(httpClient)` and `NewWithOptions(httpClient, options)` take no context, and the clients hold no resources to close. The module in `go/` keeps the WebAssembly component runtime.
 
 ## [0.6.2] - 2026-12-21
@@ -91,7 +93,8 @@
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/kjanat/git-remote-refs/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/kjanat/git-remote-refs/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/kjanat/git-remote-refs/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/kjanat/git-remote-refs/compare/v0.5.2...v0.6.0
