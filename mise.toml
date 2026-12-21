@@ -2,7 +2,8 @@
 
 [tools]
 beepboop       = "latest"                                # renovate: datasource=npm depName=@kjanat/beepboop
-bun            = "1.4"
+binaryen       = "134.a"
+bun            = "latest"
 cargo-binstall = "1"
 cargo-nextest  = "0.9"                                   # renovate: datasource=crate depName=cargo-nextest
 deno           = "2"
@@ -16,11 +17,12 @@ wasm-bindgen   = "0.2.130"                               # renovate: datasource=
 wasm-tools     = "1.264.0"
 
 [tools."github:kjanat/wacogo"]
-version = "0.7.1"          # renovate: datasource=github-tags depName=kjanat/wacogo
+version = "0.8.0"          # renovate: datasource=github-tags depName=kjanat/wacogo
 bin     = "wacogo-witgen"
 
 [tool_alias]
 beepboop      = "npm:@kjanat/beepboop[allow_low_downloads=true,auto_update=true,lazy_bins=beepboop]"
+binaryen      = "aqua:WebAssembly/binaryen"
 cargo-nextest = "cargo:cargo-nextest"
 kprint        = "github:kjanat/kprint"
 kfmt          = "npm:@kjanat/fmt[trust_policy_excludes=true,allow_low_downloads=true]"
@@ -29,6 +31,9 @@ wasm-bindgen  = "github:wasm-bindgen/wasm-bindgen"
 [settings]
 experimental                        = true
 idiomatic_version_file_enable_tools = ["go", "rust", "node", "bun"]
+
+[wrappers]
+actionlint = { command = "npx", args = ["-y", "--allow-remote=all", "https://pkg.pr.new/@kjanat/actionlint@master"] }
 
 [vars]
 target    = "wasm32-unknown-unknown"
@@ -100,8 +105,9 @@ depends = "wasm-bindgen:build"
 vars = { cargo_locked = "{% if env.CI | default(value='false') == 'true' %} --locked{% endif %}" }
 env  = { RUSTFLAGS = "{{vars.rustflags}}" }
 run  = [
-  "cargo build{{vars.cargo_locked}} --package git-remote-refs-component --profile {{vars.profile}} --target {{vars.target}}",
-  "wasm-tools component new target/{{vars.target}}/{{vars.profile}}/git_remote_refs_component.wasm | wasm-tools strip --delete '^name$' --output {{vars.component}}",
+  "cargo build{{vars.cargo_locked}} --package git-remote-refs-component --profile component --target {{vars.target}}",
+  "wasm-opt -Oz --detect-features target/{{vars.target}}/component/git_remote_refs_component.wasm --output target/{{vars.target}}/component/git_remote_refs_component.opt.wasm",
+  "wasm-tools component new target/{{vars.target}}/component/git_remote_refs_component.opt.wasm | wasm-tools strip --delete '^name$' --output {{vars.component}}",
 ]
 
 [tasks.version]

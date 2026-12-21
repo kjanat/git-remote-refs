@@ -18,7 +18,7 @@ jobs:
     if: github.event.pull_request.user.login == 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env: { MISE_ENABLE_TOOLS: "wasm-tools,rust" }
+    env: { MISE_ENABLE_TOOLS: "wasm-tools,rust,binaryen" }
     steps:
       - uses: actions/checkout@v7
         with:

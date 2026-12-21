@@ -249,11 +249,12 @@ pub(crate) fn parse(
                 .map(|(kind, data)| object_id(format, *kind, data))
         })
         .collect();
-    let mut by_id: BTreeMap<ObjectId, usize> = ids
-        .iter()
-        .enumerate()
-        .filter_map(|(index, id)| id.map(|id| (id, index)))
-        .collect();
+    let mut by_id = BTreeMap::new();
+    for (index, id) in ids.iter().enumerate() {
+        if let Some(id) = id {
+            by_id.insert(*id, index);
+        }
+    }
     while !pending.is_empty() {
         let before = pending.len();
         let mut waiting = Vec::new();
@@ -279,11 +280,13 @@ pub(crate) fn parse(
         pending = waiting;
     }
 
-    Ok(ids
-        .into_iter()
-        .zip(resolved)
-        .filter_map(|(id, entry)| Some((id?, entry?)))
-        .collect())
+    let mut objects = BTreeMap::new();
+    for (id, entry) in ids.into_iter().zip(resolved) {
+        if let (Some(id), Some(entry)) = (id, entry) {
+            objects.insert(id, entry);
+        }
+    }
+    Ok(objects)
 }
 
 #[cfg(test)]
