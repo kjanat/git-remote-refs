@@ -85,7 +85,7 @@ func generatedLargePack(b *testing.B) (pack []byte, tip string) {
 	b.Helper()
 	directory := b.TempDir()
 	repository := filepath.Join(directory, "large.git")
-	runGitInRepository(b, directory, nil, "init", "--quiet", "--bare", "--initial-branch=main", repository)
+	runGitInRepository(b, directory, nil, "init", "--quiet", "--bare", "--object-format=sha1", "--initial-branch=main", repository)
 	runGitInRepository(b, repository, generatedLargeRepositoryStream(), "fast-import", "--quiet")
 	runGitInRepository(b, repository, nil, "repack", "-a", "-d", "-f", "-q")
 	tip = strings.TrimSpace(string(runGitInRepository(b, repository, nil, "rev-parse", "refs/heads/main")))

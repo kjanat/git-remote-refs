@@ -55,23 +55,23 @@ done
 
 build sha256 sha256 true
 build nofilter sha1 false
-git init --quiet --bare --initial-branch=main "$root/empty.git"
+git init --quiet --bare --object-format=sha1 --initial-branch=main "$root/empty.git"
 
 latin1=$root/latin1.work
-git init --quiet --initial-branch=main "$latin1"
+git init --quiet --object-format=sha1 --initial-branch=main "$latin1"
 printf 'x\n' >"$latin1/caf"$'\xe9'
 git -C "$latin1" add .
 printf 'Caf\xe9\n' >"$root/latin1.message"
 GIT_AUTHOR_NAME=$'\xc9mile' git -C "$latin1" -c i18n.commitEncoding=ISO-8859-1 commit --quiet --file "$root/latin1.message"
-git init --quiet --bare --initial-branch=main "$root/latin1.git"
+git init --quiet --bare --object-format=sha1 --initial-branch=main "$root/latin1.git"
 git -C "$latin1" push --quiet --mirror "$root/latin1.git"
 
 deep=$root/deep.work
-git init --quiet --initial-branch=main "$deep"
+git init --quiet --object-format=sha1 --initial-branch=main "$deep"
 git -C "$deep" commit --quiet --allow-empty --message deep
 git -C "$deep" tag --annotate --message t0 t0
 for n in $(seq 1 16); do
 	git -C "$deep" tag --annotate --message "t$n" "t$n" "t$((n - 1))"
 done
-git init --quiet --bare --initial-branch=main "$root/deep.git"
+git init --quiet --bare --object-format=sha1 --initial-branch=main "$root/deep.git"
 git -C "$deep" push --quiet --mirror "$root/deep.git"
