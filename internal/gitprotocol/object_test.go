@@ -2,6 +2,7 @@ package gitprotocol
 
 import (
 	"bytes"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -164,5 +165,26 @@ func TestParsedObjectsKeepNoReferenceToTheInflatedBuffer(t *testing.T) {
 	overwrite(treeData)
 	if tree := parsed.(*Tree); string(tree.Entries[0].Name) != "file" {
 		t.Fatalf("tree shares the parsed buffer: %#v", tree)
+	}
+}
+
+func TestParsingObjectHeadersAllocatesLessThanTheObject(t *testing.T) {
+	ignored := strings.Repeat("x\n", 1_000_000)
+	for _, tc := range []struct {
+		kind Kind
+		data []byte
+	}{
+		{KindCommit, []byte("tree " + treeObjectID + "\nauthor A <a@b> 0 +0000\ncommitter A <a@b> 0 +0000\n" + ignored + "\nmessage\n")},
+		{KindTag, []byte("object " + treeObjectID + "\ntype tree\ntag snapshot\n" + ignored + "\nmessage\n")},
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if _, err := ParseObject(ObjectFormatSHA1, tc.kind, tc.data); err != nil {
+			t.Fatal(err)
+		}
+		runtime.ReadMemStats(&after)
+		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > uint64(len(tc.data)) {
+			t.Errorf("parsing a %d-byte %s allocated %d bytes", len(tc.data), tc.kind.Name(), allocated)
+		}
 	}
 }

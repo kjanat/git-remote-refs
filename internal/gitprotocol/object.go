@@ -2,6 +2,7 @@ package gitprotocol
 
 import (
 	"bytes"
+	"iter"
 	"strconv"
 )
 
@@ -131,25 +132,25 @@ func ComputeObjectID(format ObjectFormat, kind Kind, data []byte) ObjectID {
 	return finishObjectHasher(format, hasher)
 }
 
-type objectHeader struct {
-	key   []byte
-	value []byte
+func splitObjectHead(data []byte) (head, message []byte) {
+	if end := bytes.Index(data, []byte("\n\n")); end >= 0 {
+		return data[:end], data[end+2:]
+	}
+	return data, []byte{}
 }
 
-func splitObjectHeaders(data []byte) ([]objectHeader, []byte) {
-	head, message := data, []byte{}
-	if end := bytes.Index(data, []byte("\n\n")); end >= 0 {
-		head, message = data[:end], data[end+2:]
-	}
-	var headers []objectHeader
-	for line := range bytes.SplitSeq(head, []byte("\n")) {
-		if len(line) == 0 || line[0] == ' ' {
-			continue
+func objectHeaders(head []byte) iter.Seq2[[]byte, []byte] {
+	return func(yield func(key, value []byte) bool) {
+		for line := range bytes.SplitSeq(head, []byte("\n")) {
+			if len(line) == 0 || line[0] == ' ' {
+				continue
+			}
+			key, value, _ := bytes.Cut(line, []byte(" "))
+			if !yield(key, value) {
+				return
+			}
 		}
-		key, value, _ := bytes.Cut(line, []byte(" "))
-		headers = append(headers, objectHeader{key: key, value: value})
 	}
-	return headers, message
 }
 
 func embeddedObjectID(format ObjectFormat, value []byte) (ObjectID, error) {
@@ -218,27 +219,27 @@ func parseSignature(value []byte) (Signature, error) {
 }
 
 func parseCommit(format ObjectFormat, data []byte) (*Commit, error) {
-	headers, message := splitObjectHeaders(data)
+	head, message := splitObjectHead(data)
 	commit := &Commit{Parents: []ObjectID{}, Message: bytes.Clone(message)}
 	var hasTree, hasAuthor, hasCommitter bool
-	for _, header := range headers {
+	for key, value := range objectHeaders(head) {
 		var err error
 		switch {
-		case string(header.key) == "tree" && !hasTree:
-			commit.Tree, err = embeddedObjectID(format, header.value)
+		case string(key) == "tree" && !hasTree:
+			commit.Tree, err = embeddedObjectID(format, value)
 			hasTree = true
-		case string(header.key) == "parent":
+		case string(key) == "parent":
 			var parent ObjectID
-			parent, err = embeddedObjectID(format, header.value)
+			parent, err = embeddedObjectID(format, value)
 			commit.Parents = append(commit.Parents, parent)
-		case string(header.key) == "author" && !hasAuthor:
-			commit.Author, err = parseSignature(header.value)
+		case string(key) == "author" && !hasAuthor:
+			commit.Author, err = parseSignature(value)
 			hasAuthor = true
-		case string(header.key) == "committer" && !hasCommitter:
-			commit.Committer, err = parseSignature(header.value)
+		case string(key) == "committer" && !hasCommitter:
+			commit.Committer, err = parseSignature(value)
 			hasCommitter = true
-		case string(header.key) == "encoding" && !commit.Encoding.IsPresent():
-			commit.Encoding = SomeValue(bytes.Clone(header.value))
+		case string(key) == "encoding" && !commit.Encoding.IsPresent():
+			commit.Encoding = SomeValue(bytes.Clone(value))
 		}
 		if err != nil {
 			return nil, err
@@ -256,28 +257,28 @@ func parseCommit(format ObjectFormat, data []byte) (*Commit, error) {
 }
 
 func parseTag(format ObjectFormat, data []byte) (*Tag, error) {
-	headers, message := splitObjectHeaders(data)
+	head, message := splitObjectHead(data)
 	tag := &Tag{Message: bytes.Clone(message)}
 	var hasTarget, hasTargetKind, hasName bool
-	for _, header := range headers {
+	for key, value := range objectHeaders(head) {
 		var err error
 		switch {
-		case string(header.key) == "object" && !hasTarget:
-			tag.Target, err = embeddedObjectID(format, header.value)
+		case string(key) == "object" && !hasTarget:
+			tag.Target, err = embeddedObjectID(format, value)
 			hasTarget = true
-		case string(header.key) == "type" && !hasTargetKind:
+		case string(key) == "type" && !hasTargetKind:
 			var known bool
-			tag.TargetKind, known = kindFromName(header.value)
+			tag.TargetKind, known = kindFromName(value)
 			if !known {
 				err = protocolViolation("invalid tag target type")
 			}
 			hasTargetKind = true
-		case string(header.key) == "tag" && !hasName:
-			tag.Name = bytes.Clone(header.value)
+		case string(key) == "tag" && !hasName:
+			tag.Name = bytes.Clone(value)
 			hasName = true
-		case string(header.key) == "tagger" && !tag.Tagger.IsPresent():
+		case string(key) == "tagger" && !tag.Tagger.IsPresent():
 			var tagger Signature
-			tagger, err = parseSignature(header.value)
+			tagger, err = parseSignature(value)
 			tag.Tagger = SomeValue(tagger)
 		}
 		if err != nil {
