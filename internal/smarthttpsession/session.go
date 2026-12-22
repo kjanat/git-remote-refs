@@ -3,8 +3,6 @@ package smarthttpsession
 import (
 	"bytes"
 	"context"
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 
@@ -87,43 +85,41 @@ func (session *Session) Resolve(name string) (gitprotocol.Resolution, error) {
 	return session.remote.Resolve(name)
 }
 
-func (session *Session) exchange(request gitprotocol.HTTPRequest) (gitprotocol.HTTPResponse, error) {
+func (session *Session) send(request gitprotocol.HTTPRequest) (*http.Response, error) {
 	var body io.Reader
 	if len(request.Body) > 0 {
 		body = bytes.NewReader(request.Body)
 	}
 	httpRequest, err := http.NewRequestWithContext(session.ctx, request.Method.String(), request.URL, body)
 	if err != nil {
-		return gitprotocol.HTTPResponse{}, err
+		return nil, err
 	}
 	for _, header := range request.Headers {
 		httpRequest.Header.Set(header.Name, header.Value)
 	}
-	httpResponse, err := session.httpClient.Do(httpRequest)
+	return session.httpClient.Do(httpRequest)
+}
+
+func responseMetadata(resp *http.Response) gitprotocol.HTTPResponse {
+	response := gitprotocol.HTTPResponse{Status: uint16(resp.StatusCode)}
+	if t := resp.Header.Get("Content-Type"); t != "" {
+		response.ContentType = gitprotocol.SomeValue(t)
+	}
+	return response
+}
+
+func (session *Session) exchange(request gitprotocol.HTTPRequest) (gitprotocol.HTTPResponse, error) {
+	resp, err := session.send(request)
 	if err != nil {
 		return gitprotocol.HTTPResponse{}, err
 	}
-	response := gitprotocol.HTTPResponse{Status: uint16(httpResponse.StatusCode)}
-	if httpResponse.StatusCode < 200 || httpResponse.StatusCode >= 300 {
-		_ = httpResponse.Body.Close()
-		return response, nil
-	}
-	data, err := io.ReadAll(io.LimitReader(httpResponse.Body, session.maximumResponseBytes+1))
-	closeErr := httpResponse.Body.Close()
-	if int64(len(data)) > session.maximumResponseBytes {
-		return gitprotocol.HTTPResponse{}, errors.Join(&gitprotocol.Error{
-			Code:   gitprotocol.ErrorCodeLimitExceeded,
-			Detail: fmt.Sprintf("HTTP response exceeds %d bytes", session.maximumResponseBytes),
-		}, err, closeErr)
-	}
-	if err := errors.Join(err, closeErr); err != nil {
-		return gitprotocol.HTTPResponse{}, err
-	}
-	response.Body = data
-	if contentType := httpResponse.Header.Get("Content-Type"); contentType != "" {
-		response.ContentType = gitprotocol.SomeValue(contentType)
-	}
-	return response, nil
+	response := responseMetadata(resp)
+	err = consumeResponse(session.ctx, resp, session.maximumResponseBytes, func(body io.Reader) error {
+		var readErr error
+		response.Body, readErr = io.ReadAll(body)
+		return readErr
+	})
+	return response, err
 }
 
 func (session *Session) GetObjects(ids []string) ([]*gitprotocol.IdentifiedObject, error) {

@@ -495,23 +495,67 @@ impl JsRemote {
             &Limits::default(),
         )
         .map_err(error)?;
-        // Serialize each object once. Ordered wants reference the same JS
-        // values as the map, even when callers repeat a large blob ID.
-        let result = ts(&Fetched {
-            wanted: Vec::new(),
-            objects: fetched
-                .into_iter()
-                .map(|(oid, object)| (oid.to_hex(), GitObject::new(&oid, object)))
-                .collect(),
-        })?;
-        let value = result.js_value();
-        let objects: js_sys::Map = Reflect::get(&value, &"objects".into())?.dyn_into()?;
-        let wanted: js_sys::Array = Reflect::get(&value, &"wanted".into())?.dyn_into()?;
-        for id in wants {
-            wanted.push(&objects.get(&id.to_hex().into()));
-        }
-        Ok(result)
+        js_fetched(wants, fetched)
     }
+
+    #[wasm_bindgen(js_name = beginFetch)]
+    pub fn begin_fetch(
+        &self,
+        status: u16,
+        content_type: Option<String>,
+        oids: Vec<String>,
+    ) -> Result<FetchDecoder, JsValue> {
+        let wants = object_ids(&oids)?;
+        let decoder = git::FetchDecoder::new(
+            self.state.capabilities().map_err(error)?,
+            status,
+            content_type.as_deref(),
+            &wants,
+            Limits::default(),
+        )
+        .map_err(error)?;
+        Ok(FetchDecoder { decoder, wants })
+    }
+}
+
+/// Free on transport failure. Finish consumes the handle, even on failure.
+#[wasm_bindgen]
+pub struct FetchDecoder {
+    decoder: git::FetchDecoder,
+    wants: Vec<ObjectId>,
+}
+
+#[wasm_bindgen]
+impl FetchDecoder {
+    pub fn push(&mut self, data: &[u8]) -> Result<(), JsValue> {
+        self.decoder.push(data).map_err(error)
+    }
+
+    pub fn finish(self) -> Result<Ts<Fetched>, JsValue> {
+        js_fetched(self.wants, self.decoder.finish().map_err(error)?)
+    }
+}
+
+fn js_fetched(
+    wants: Vec<ObjectId>,
+    fetched: BTreeMap<ObjectId, git::Object>,
+) -> Result<Ts<Fetched>, JsValue> {
+    // Serialize each object once. Ordered wants reference the same JS
+    // values as the map, even when callers repeat a large blob ID.
+    let result = ts(&Fetched {
+        wanted: Vec::new(),
+        objects: fetched
+            .into_iter()
+            .map(|(oid, object)| (oid.to_hex(), GitObject::new(&oid, object)))
+            .collect(),
+    })?;
+    let value = result.js_value();
+    let objects: js_sys::Map = Reflect::get(&value, &"objects".into())?.dyn_into()?;
+    let wanted: js_sys::Array = Reflect::get(&value, &"wanted".into())?.dyn_into()?;
+    for id in wants {
+        wanted.push(&objects.get(&id.to_hex().into()));
+    }
+    Ok(result)
 }
 
 /// Returns the literal names to list for Git-style resolution, in lookup order.

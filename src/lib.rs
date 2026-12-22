@@ -19,6 +19,7 @@ pub use discovery::Discovery;
 pub use discovery::parse_advertisement;
 pub use discovery::parse_discovery;
 pub use error::Error;
+pub use fetch::FetchDecoder;
 pub use fetch::Fetched;
 pub use fetch::parse_fetch;
 pub use fetch::parse_fetch_objects;

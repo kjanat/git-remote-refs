@@ -22,6 +22,10 @@
   (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.accept-discovery") (param i32 i32 i32 i32 i32 i32 i32) (result i32)
     (i32.const 80)) ;; ok(())
 
+  (func (export "cm32p2|kjanat:git-remote-refs/git|fetch-decoder_dtor") (param i32))
+  (func (export "cm32p2|kjanat:git-remote-refs/git|[method]fetch-decoder.push") (param i32 i32 i32) (result i32) unreachable)
+  (func (export "cm32p2|kjanat:git-remote-refs/git|[method]fetch-decoder.finish") (param i32) (result i32) unreachable)
+  (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.begin-fetch") (param i32 i32 i32 i32 i32 i32 i32) (result i32) unreachable)
   ;; Satisfy the rest of the WIT contract so LoadRuntime checks the actual interface.
   (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.advertisement") (param i32) (result i32) unreachable)
   (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.list-request") (param i32 i32 i32) (result i32) unreachable)

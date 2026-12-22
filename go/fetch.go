@@ -1,6 +1,9 @@
 package gitremoterefs
 
-import "errors"
+import (
+	"errors"
+	"io"
+)
 
 type batchObject = Object
 
@@ -90,31 +93,27 @@ func (b *objectBatch) fetchPack(s *Session, oids []string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	response, err := s.exchange(request)
+	resp, err := s.send(request)
 	if err != nil {
 		return false, err
 	}
-	fetched, err := s.remote.acceptFetch(s.ctx, response, oids)
+	var fetched fetchedObjects
+	var decodeErr error
+	err = consumeResponse(s.ctx, resp, s.maxResponseBytes, func(body io.Reader) error {
+		fetched, decodeErr = s.remote.acceptFetch(s.ctx, responseMetadata(resp), oids, body)
+		return decodeErr
+	})
 	if err != nil {
 		var failure *Error
-		return errors.As(err, &failure) && failure.Code == CodeMissingObject, err
+		return errors.As(decodeErr, &failure) && failure.Code == CodeMissingObject && err == failure, err
 	}
-	if len(fetched.wanted) != len(oids) {
-		return false, unexpected(fetched)
-	}
-	for i, obj := range fetched.wanted {
-		if obj.ObjectID() != oids[i] {
-			return false, unexpected(obj)
-		}
-		if err := b.put(oids[i], obj); err != nil {
-			return false, err
+	for _, oid := range oids {
+		if fetched[oid] == nil {
+			return false, unexpected(fetched)
 		}
 	}
-	for _, entry := range fetched.objects {
-		if b.objects[entry.oid] != nil {
-			continue
-		}
-		if err := b.put(entry.oid, entry.object); err != nil {
+	for oid, obj := range fetched {
+		if err := b.put(oid, obj); err != nil {
 			return false, err
 		}
 	}

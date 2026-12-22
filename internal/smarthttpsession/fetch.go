@@ -3,6 +3,7 @@ package smarthttpsession
 import (
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/kjanat/git-remote-refs/internal/gitprotocol"
 )
@@ -55,14 +56,19 @@ func (batch *objectBatch) fetchPack(session *Session, oids []string) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	response, err := session.exchange(request)
+	resp, err := session.send(request)
 	if err != nil {
 		return false, err
 	}
-	fetched, err := session.remote.AcceptFetch(session.ctx, response, oids)
+	var fetched gitprotocol.Fetched
+	var decodeErr error
+	err = consumeResponse(session.ctx, resp, session.maximumResponseBytes, func(body io.Reader) error {
+		fetched, decodeErr = session.remote.ReadFetch(session.ctx, responseMetadata(resp), oids, body)
+		return decodeErr
+	})
 	if err != nil {
 		var failure *gitprotocol.Error
-		return errors.As(err, &failure) && failure.Code == gitprotocol.ErrorCodeMissingObject, err
+		return errors.As(decodeErr, &failure) && failure.Code == gitprotocol.ErrorCodeMissingObject && err == failure, err
 	}
 	if len(fetched.Wanted) != len(oids) {
 		return false, fmt.Errorf("git-remote-refs: fetch returned %d wanted objects for %d wants", len(fetched.Wanted), len(oids))

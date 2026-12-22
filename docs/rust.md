@@ -66,4 +66,6 @@ Keep the `Remote` and the v2 `Capabilities` from discovery. If you already have 
 
 Use `parse_fetch_objects` with the same arguments when you only need the map. It checks every requested ID and stores one owned value per ID, even for repeated wants. Iterate over the original IDs and borrow from the map to preserve order without cloning large objects.
 
-`Limits::default()` allows up to 100,000 objects, 64 MiB per object and 256 MiB in total while unpacking. Apply a separate response size limit in your HTTP client before buffering the body.
+`Limits::default()` allows up to 100,000 objects, 64 MiB per object and 256 MiB in total while unpacking. Apply a separate response size limit in your HTTP client while reading the body.
+
+For incremental fetches, construct `FetchDecoder::new(&capabilities, status, content_type, &wants, limits)`. Pass each HTTP body chunk to `push(&chunk)`, including the Git packet framing. Stop reading on error. At HTTP EOF, call `finish()` to verify the pack and return the object map. Drop the decoder on cancellation.

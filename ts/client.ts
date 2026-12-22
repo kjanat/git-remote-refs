@@ -1,6 +1,7 @@
 import { bindRemote } from './host.ts';
 import type {
 	default as initWasm,
+	FetchDecoder,
 	Fetched,
 	GitObject,
 	GitRequest,
@@ -219,22 +220,29 @@ export function createClient(
 		return initialization;
 	}
 
-	async function readResponse(
+	async function consumeResponse(
 		response: Response,
 		maxBytes: number,
-	): Promise<Uint8Array> {
+		consume: (chunk: Uint8Array, offset: number) => void,
+		signal?: AbortSignal,
+	): Promise<number> {
 		const { body } = response;
-		if (!body) return new Uint8Array();
+		if (!body) return 0;
 		if (!response.ok) {
 			void body.cancel().catch(() => {});
-			return new Uint8Array();
+			return 0;
 		}
 		const reader = body.getReader();
-		let bytes = new Uint8Array();
+		const cancel = () => {
+			void reader.cancel(signal?.reason).catch(() => {});
+		};
+		signal?.addEventListener('abort', cancel, { once: true });
 		let length = 0;
 		try {
 			for (;;) {
+				signal?.throwIfAborted();
 				const { done, value } = await reader.read();
+				signal?.throwIfAborted();
 				if (done) break;
 				if (
 					!(value instanceof Uint8Array)
@@ -258,23 +266,17 @@ export function createClient(
 						},
 					);
 				}
-				if (nextLength > bytes.byteLength) {
-					const expanded = new Uint8Array(
-						Math.min(maxBytes, Math.max(nextLength, bytes.byteLength * 2)),
-					);
-					expanded.set(bytes);
-					bytes = expanded;
-				}
-				bytes.set(value, length);
+				consume(value, length);
 				length = nextLength;
 			}
 		} catch (error) {
 			void reader.cancel().catch(() => {});
 			throw error;
 		} finally {
+			signal?.removeEventListener('abort', cancel);
 			reader.releaseLock();
 		}
-		return bytes.subarray(0, length);
+		return length;
 	}
 
 	async function session<T>(
@@ -295,21 +297,57 @@ export function createClient(
 		}
 		await init();
 		const remote = new Remote(String(repository));
-		const send = async (request: GitRequest): Promise<Reply> => {
-			const response = await fetch(request.url, {
-				method: request.method,
-				headers: request.headers,
-				...(request.body && { body: new Uint8Array(request.body) }),
-				...(signal && { signal }),
-			});
-			return [
-				response.status,
-				response.headers.get('content-type'),
-				await readResponse(response, maxResponseBytes),
-			];
+		const send = (request: GitRequest) => fetch(request.url, {
+			method: request.method,
+			headers: request.headers,
+			...(request.body && { body: new Uint8Array(request.body) }),
+			...(signal && { signal }),
+		});
+		const buffered = async (request: GitRequest): Promise<Reply> => {
+			const response = await send(request);
+			let bytes = new Uint8Array();
+			const length = await consumeResponse(response, maxResponseBytes, (chunk, offset) => {
+				const needed = offset + chunk.byteLength;
+				if (needed > bytes.byteLength) {
+					const expanded = new Uint8Array(Math.min(maxResponseBytes, Math.max(needed, bytes.byteLength * 2)));
+					expanded.set(bytes);
+					bytes = expanded;
+				}
+				bytes.set(chunk, offset);
+			}, signal);
+			return [response.status, response.headers.get('content-type'), bytes.subarray(0, length)];
+		};
+		const prepareFetch = async (request: GitRequest, wants: string[]) => {
+			const response = await send(request);
+			let stream: FetchDecoder;
+			try {
+				stream = remote.beginFetch(response.status, response.headers.get('content-type'), wants);
+			} catch (error) {
+				void response.body?.cancel().catch(() => {});
+				throw error;
+			}
+
+			try {
+				await consumeResponse(response, maxResponseBytes, chunk => {
+					// Limit each wasm-bindgen transfer even for a single large Response chunk.
+					for (let offset = 0; offset < chunk.length; offset += 65536) {
+						stream.push(chunk.subarray(offset, offset + 65536));
+					}
+				}, signal);
+				signal?.throwIfAborted();
+				return () => stream.finish();
+			} catch (error) {
+				stream.free();
+				throw error;
+			}
 		};
 		try {
-			const exchange = bindRemote<GitRequest, Reply, RefList, Fetched>(remote, send, [0, null, new Uint8Array()]);
+			const exchange = bindRemote<GitRequest, Reply, RefList, Fetched>(
+				remote,
+				buffered,
+				[0, null, new Uint8Array()],
+				prepareFetch,
+			);
 			await exchange.discover();
 			return await work(remote, exchange);
 		} finally {

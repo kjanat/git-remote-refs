@@ -39,34 +39,20 @@ func (reader *packetReader) read() (packet, error) {
 	if len(reader.input) < 4 {
 		return packet{}, protocolViolation("truncated packet header")
 	}
-	size := 0
-	for _, digit := range reader.input[:4] {
-		value, ok := hexDigitValue(digit)
-		if !ok {
-			return packet{}, protocolViolation("invalid packet length")
-		}
-		size = size*16 + int(value)
+	size, err := packetSize(reader.input[:4])
+	if err != nil {
+		return packet{}, err
 	}
-	var next packet
-	consumed := 4
-	switch {
-	case size == 0:
-		next = packet{kind: packetKindFlush}
-	case size == 1:
-		next = packet{kind: packetKindDelimiter}
-	case size == 2:
-		next = packet{kind: packetKindResponseEnd}
-	case size >= 4 && size <= maximumPacketLength:
-		if len(reader.input) < size {
-			return packet{}, protocolViolation("truncated packet")
-		}
-		next = packet{kind: packetKindData, payload: reader.input[4:size]}
-		consumed = size
-	default:
-		return packet{}, protocolViolation("invalid packet length")
+	if size < 4 {
+		reader.input = reader.input[4:]
+		return packet{kind: packetKind(size)}, nil
 	}
-	reader.input = reader.input[consumed:]
-	return next, nil
+	if len(reader.input) < size {
+		return packet{}, protocolViolation("truncated packet")
+	}
+	payload := reader.input[4:size]
+	reader.input = reader.input[size:]
+	return packet{kind: packetKindData, payload: payload}, nil
 }
 
 func (reader *packetReader) line() ([]byte, bool, error) {
@@ -107,3 +93,18 @@ func (writer *packetWriter) delimiter() { writer.output = append(writer.output, 
 func (writer *packetWriter) flush() { writer.output = append(writer.output, "0000"...) }
 
 func (writer *packetWriter) finish() []byte { return writer.output }
+
+func packetSize(header []byte) (int, error) {
+	size := 0
+	for _, digit := range header {
+		value, ok := hexDigitValue(digit)
+		if !ok {
+			return 0, protocolViolation("invalid packet length")
+		}
+		size = size*16 + int(value)
+	}
+	if size == 3 || size > maximumPacketLength {
+		return 0, protocolViolation("invalid packet length")
+	}
+	return size, nil
+}

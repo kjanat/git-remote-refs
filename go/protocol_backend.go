@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 )
 
 var errClosed = errors.New("git-remote-refs: client or runtime is closed")
@@ -26,15 +27,7 @@ type protocolResponse struct {
 	body        []byte
 }
 
-type identifiedObject struct {
-	oid    string
-	object Object
-}
-
-type fetchedObjects struct {
-	wanted  []Object
-	objects []identifiedObject
-}
+type fetchedObjects map[string]Object
 
 type protocolBackend interface {
 	candidates(ctx context.Context, name string) ([]string, error)
@@ -53,7 +46,7 @@ type protocolRemote interface {
 	refs(ctx context.Context) (*RefList, error)
 	resolve(ctx context.Context, name string) (Resolution, error)
 	fetchRequest(ctx context.Context, oids []string) (protocolRequest, error)
-	acceptFetch(ctx context.Context, response protocolResponse, oids []string) (fetchedObjects, error)
+	acceptFetch(ctx context.Context, response protocolResponse, oids []string, body io.Reader) (fetchedObjects, error)
 	drop(ctx context.Context) error
 }
 

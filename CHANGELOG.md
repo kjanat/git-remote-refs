@@ -4,7 +4,9 @@
 
 - Add JavaScript `withSession`, `getObjects` and `peelMany` across all entry points. Batches preserve input order, reuse verified objects and recover from filtered pack omissions with up to eight splits per call.
 - Reuse one inflater per Rust pack and resolve delta dependencies with a worklist. Add `parse_fetch_objects` for callers that need one owned object per ID. JavaScript ordered wants now share objects with the decoded map.
-- Compact sideband data in place in the native Go client. Both Go modules now share batch logic and conformance tests.
+- Stream fetch responses in JavaScript and both Go clients. Rust exposes `FetchDecoder` for incremental input. Results remain private until verification completes.
+- The Go component host now requires the matching component with `begin-fetch` and `fetch-decoder` exports. The new interface returns each object once. Existing hosts can still use `accept-fetch`.
+- Both Go modules now share batch logic, HTTP response limits and conformance tests.
 
 ## [0.7.0] - 2026-12-21
 

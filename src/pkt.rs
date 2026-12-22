@@ -11,6 +11,23 @@ pub(crate) enum Packet<'a> {
     Data(&'a [u8]),
 }
 
+pub(crate) fn packet_size(input: &[u8]) -> Result<usize, Error> {
+    let header = input
+        .get(..4)
+        .ok_or(Error::Protocol("truncated packet header"))?;
+    let mut size = 0;
+    for &byte in header {
+        let digit = char::from(byte)
+            .to_digit(16)
+            .ok_or(Error::Protocol("invalid packet length"))?;
+        size = size * 16 + digit as usize;
+    }
+    match size {
+        0..=2 | 4..=MAX_PACKET => Ok(size),
+        _ => Err(Error::Protocol("invalid packet length")),
+    }
+}
+
 pub(crate) struct Reader<'a> {
     input: &'a [u8],
 }
@@ -29,17 +46,7 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn read(&mut self) -> Result<Packet<'a>, Error> {
-        let header = self
-            .input
-            .get(..4)
-            .ok_or(Error::Protocol("truncated packet header"))?;
-        let mut size = 0;
-        for &byte in header {
-            let digit = char::from(byte)
-                .to_digit(16)
-                .ok_or(Error::Protocol("invalid packet length"))?;
-            size = size * 16 + digit as usize;
-        }
+        let size = packet_size(self.input)?;
         let (packet, consumed) = match size {
             0 => (Packet::Flush, 4),
             1 => (Packet::Delim, 4),

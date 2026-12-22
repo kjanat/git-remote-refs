@@ -2,7 +2,9 @@ package gitremoterefs
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -187,32 +189,71 @@ func (remote wasmComponentRemote) fetchRequest(ctx context.Context, oids []strin
 	return protocolRequest{}, unexpected(result)
 }
 
-func (remote wasmComponentRemote) acceptFetch(ctx context.Context, response protocolResponse, oids []string) (fetchedObjects, error) {
-	result, err := remote.handle.AcceptFetch(ctx, componentResponse(response), oids)
+type decoderWriter struct {
+	ctx    context.Context
+	handle *git.FetchDecoderHandle
+}
+
+func (w decoderWriter) Write(p []byte) (int, error) {
+	result, err := w.handle.Push(w.ctx, p)
+	if err != nil {
+		return 0, err
+	}
+	if err := unit(result); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func (remote wasmComponentRemote) acceptFetch(ctx context.Context, response protocolResponse, oids []string, body io.Reader) (objects fetchedObjects, err error) {
+	metadata := componentResponse(response)
+	started, err := remote.handle.BeginFetch(ctx, metadata.Status, metadata.ContentType, oids)
 	if err != nil {
 		return fetchedObjects{}, err
 	}
-	var fetched git.Fetched
+	var decoder *git.FetchDecoderHandle
+	switch r := started.(type) {
+	case git.ResultFetchDecoderErrorOk:
+		decoder = r.Value
+	case git.ResultFetchDecoderErrorErr:
+		return fetchedObjects{}, failure(r.Value)
+	default:
+		return fetchedObjects{}, unexpected(started)
+	}
+	if decoder == nil {
+		return fetchedObjects{}, unexpected(decoder)
+	}
+	defer func() {
+		if dropErr := decoder.Drop(context.WithoutCancel(ctx)); dropErr != nil {
+			err = errors.Join(err, dropErr)
+		}
+	}()
+	if _, err := io.CopyBuffer(decoderWriter{ctx, decoder}, body, make([]byte, 64<<10)); err != nil {
+		return fetchedObjects{}, err
+	}
+	result, err := decoder.Finish(ctx)
+	if err != nil {
+		return fetchedObjects{}, err
+	}
+	var fetched []git.GitObject
 	switch r := result.(type) {
-	case git.ResultFetchedErrorOk:
+	case git.ResultListGitObjectErrorOk:
 		fetched = r.Value
-	case git.ResultFetchedErrorErr:
+	case git.ResultListGitObjectErrorErr:
 		return fetchedObjects{}, failure(r.Value)
 	default:
 		return fetchedObjects{}, unexpected(result)
 	}
-	converted := fetchedObjects{wanted: make([]Object, len(fetched.Wanted)), objects: make([]identifiedObject, len(fetched.Objects))}
-	for i, want := range fetched.Wanted {
-		if converted.wanted[i], err = object(want); err != nil {
-			return fetchedObjects{}, err
-		}
-	}
-	for i, entry := range fetched.Objects {
-		obj, err := object(entry.F1)
+	converted := make(fetchedObjects, len(fetched))
+	for _, entry := range fetched {
+		obj, err := object(entry)
 		if err != nil {
-			return fetchedObjects{}, err
+			return nil, err
 		}
-		converted.objects[i] = identifiedObject{oid: entry.F0, object: obj}
+		if converted[obj.ObjectID()] != nil {
+			return nil, unexpected(obj)
+		}
+		converted[obj.ObjectID()] = obj
 	}
 	return converted, nil
 }

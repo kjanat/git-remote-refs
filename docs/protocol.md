@@ -43,6 +43,6 @@ GitHub can serve an object that exists only in another fork of the repository. T
 
 ## Response memory
 
-The HTTP limit applies to each response. A client can hold compressed bytes, inflated objects and retained results at the same time. Native Go compacts sideband data into the consumed portion of the HTTP buffer. The standalone parser preserves its caller's input. Rust moves decoded blobs into the object map, and JavaScript shares each wanted object with that map. The component's WIT result still represents ordered wants and the complete map as separate values.
+Both Go clients and the JavaScript client decode fetch responses as they arrive. They keep enough compressed input to process packet boundaries and inflate objects. Discovery and ref listings still buffer each bounded response.
 
-Hosts still buffer each bounded response. Incremental HTTP decoding would require a chunked interface to both Wasm bindings and state across packet boundaries. It would also need to withhold results until the pack checksum, trailer and all requested IDs are verified. Set a smaller response limit for constrained hosts and use smaller batches to reduce peak memory.
+A fetch can fail early on malformed packets or an excessive object count or size. Results become available only after HTTP EOF, the final flush, pack checksum, deltas and requested IDs have all been checked. The decoder retains inflated objects and pending deltas, so a highly compressed pack can still use substantial memory. Use smaller batches and set a lower HTTP response limit on constrained hosts.
