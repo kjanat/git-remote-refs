@@ -417,7 +417,7 @@ func checkListingFailure(t *testing.T, newClient func(*http.Client, ClientOption
 			attempt := 0
 			transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				typ := "application/x-git-upload-pack-advertisement"
-				var body io.ReadCloser = io.NopCloser(strings.NewReader("000eversion 2\n000cls-refs\n0000"))
+				body := io.NopCloser(strings.NewReader("000eversion 2\n000cls-refs\n0000"))
 				if r.Method == http.MethodPost {
 					typ = resultT
 					attempt++

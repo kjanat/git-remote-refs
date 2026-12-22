@@ -1313,3 +1313,39 @@ test('streamed Wasm ref state remains private until completion', async () => {
 		remote.free();
 	}
 });
+
+test('cancelled listing cannot deliver chunks or complete during a retry', async () => {
+	let old: ReadableStreamDefaultController<Uint8Array> | undefined;
+	const record = (digit: string) => Buffer.from('003d' + digit.repeat(40) + ' refs/heads/main\n');
+	const headers = { 'content-type': 'application/x-git-upload-pack-result' };
+	await withSession(repo('sha1'), async session => {
+		await assert.rejects(session.listRefs(), { code: 'limit-exceeded' });
+		const refs = await session.listRefs();
+		assert.equal(refs.refs.get('refs/heads/main')?.oid, 'b'.repeat(40));
+	}, {
+		maxResponseBytes: 96,
+		fetch(_url, init) {
+			if (init.method === 'GET') {
+				return new Response('000eversion 2\n000cls-refs\n0000', {
+					headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
+				});
+			}
+			if (old) {
+				const cancelled = old;
+				assert.throws(() => cancelled.enqueue(record('a')), TypeError);
+				assert.throws(() => cancelled.close(), TypeError);
+				return new Response(Buffer.concat([record('b'), Buffer.from('0000')]), { headers });
+			}
+			return new Response(
+				new ReadableStream<Uint8Array>({
+					start(controller) {
+						old = controller;
+						controller.enqueue(record('a'));
+						controller.enqueue(new Uint8Array(96));
+					},
+				}),
+				{ headers },
+			);
+		},
+	});
+});

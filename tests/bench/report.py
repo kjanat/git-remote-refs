@@ -33,7 +33,7 @@ def summarize(out, expected, shas):
     if groups.keys() != expected.keys():
         raise ValueError("unexpected or incomplete workload matrix")
     lines = [
-        f"Base {row['base']} → head {row['head']}",
+        f"Base {shas['base']} → head {shas['head']}",
         "",
         "Live Git HTTP. RSS and linear memory are MiB. Wasm input compares buffer → stream on head.",
         "",
