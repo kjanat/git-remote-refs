@@ -2,8 +2,10 @@ package gitprotocol
 
 import (
 	"bytes"
+	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestReadsSpecialAndDataPackets(t *testing.T) {
@@ -50,4 +52,36 @@ func TestWritesLinesWithLengthPrefix(t *testing.T) {
 	}
 	var long packetWriter
 	requireProtocolError(t, long.line(strings.Repeat("x", maximumPacketLength)), Error{Code: ErrorCodeLimitExceeded, Detail: "packet length"})
+}
+
+func TestStreamedDiscoveryAndListingFraming(t *testing.T) {
+	stream := func(body string) *packetReader {
+		return &packetReader{src: iotest.OneByteReader(strings.NewReader(body))}
+	}
+	refs := string(packetLine([]byte(objectA+" refs/heads/main\n"))) + string(packetLine([]byte(objectB+" refs/heads/next\n"))) + "0000"
+	for _, body := range []string{refs, githubProtocolV2Advertisement, "000eversion 1\n" + refs} {
+		want, err := parseDiscoveryBody([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := parseDiscovery(stream(body))
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("discovery=%v, %v", got, err)
+		}
+		for _, invalid := range []string{body[:len(body)-1], body + "x"} {
+			if _, err := parseDiscovery(stream(invalid)); err == nil {
+				t.Fatal("accepted invalid discovery framing")
+			}
+		}
+	}
+	prefixes := []string{"refs/heads/main"}
+	got, err := parseRefs(ObjectFormatSHA1, stream(refs), prefixes)
+	if err != nil || len(got.Refs) != 1 || got.Refs[prefixes[0]].ID.String() != objectA {
+		t.Fatalf("listing=%v, %v", got, err)
+	}
+	for _, bad := range []string{refs + "x", refs[:len(refs)-1], refs[:len(refs)-4] + "000cbad"} {
+		if _, err := parseRefs(ObjectFormatSHA1, stream(bad), prefixes); err == nil {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
 }

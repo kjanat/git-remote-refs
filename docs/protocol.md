@@ -43,6 +43,6 @@ GitHub can serve an object that exists only in another fork of the repository. T
 
 ## Response memory
 
-Both Go clients and the JavaScript client decode fetch responses as they arrive. They keep enough compressed input to process packet boundaries and inflate objects. Discovery and ref listings still buffer each bounded response.
+Both Go clients and the JavaScript client decode fetch responses as they arrive. They keep enough compressed input to process packet boundaries and inflate objects. Native Go also reads discovery and ref listings one packet at a time, checking the final flush and HTTP EOF before publishing results. The JavaScript and Go component clients still buffer discovery and ref listings.
 
 A fetch can fail early on malformed packets or an excessive object count or size. Results become available only after HTTP EOF, the final flush, pack checksum, deltas and requested IDs have all been checked. The decoder retains inflated objects and pending deltas, so a highly compressed pack can still use substantial memory. Use smaller batches and set a lower HTTP response limit on constrained hosts.

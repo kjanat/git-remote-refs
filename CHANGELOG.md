@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Stream discovery and ref listings in the native Go client while validating the complete response.
+
 ## [0.8.0] - 2026-12-22
 
 - Add JavaScript `withSession`, `getObjects` and `peelMany` across all entry points. Batches preserve input order, reuse verified objects and recover from filtered pack omissions with up to eight splits per call.

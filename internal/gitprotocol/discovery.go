@@ -85,7 +85,10 @@ func ParseAdvertisement(body []byte) (RefList, error) {
 }
 
 func parseDiscoveryBody(body []byte) (Discovery, error) {
-	reader := newPacketReader(body)
+	return parseDiscovery(newPacketReader(body))
+}
+
+func parseDiscovery(reader *packetReader) (Discovery, error) {
 	first, err := reader.peek()
 	if err != nil {
 		return nil, err

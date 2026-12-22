@@ -160,37 +160,16 @@ func nextBand(reader packetSource) ([]byte, error) {
 }
 
 type sidebandReader struct {
-	src     io.Reader
-	storage [maximumPacketLength]byte
+	*packetReader
 	pending []byte
 	err     error
-}
-
-// Packet payloads borrow the buffer until the next call to read.
-func (r *sidebandReader) read() (packet, error) {
-	header := r.storage[:4]
-	if _, err := io.ReadFull(r.src, header); err != nil {
-		return packet{}, protocolViolation("truncated packet header")
-	}
-	size, err := packetSize(header)
-	if err != nil {
-		return packet{}, err
-	}
-	if size < 4 {
-		return packet{kind: packetKind(size)}, nil
-	}
-	payload := r.storage[4:size]
-	if _, err := io.ReadFull(r.src, payload); err != nil {
-		return packet{}, protocolViolation("truncated packet")
-	}
-	return packet{kind: packetKindData, payload: payload}, nil
 }
 
 func (r *sidebandReader) Read(p []byte) (int, error) {
 	if len(r.pending) == 0 && r.err == nil {
 		r.pending, r.err = nextBand(r)
 		if r.err == io.EOF {
-			if _, err := io.ReadFull(r.src, r.storage[:1]); err != io.EOF {
+			if !r.isEmpty() {
 				r.err = protocolViolation("unexpected data after packfile")
 			}
 		}
@@ -215,7 +194,7 @@ func (session *RemoteSession) ReadFetch(ctx context.Context, response HTTPRespon
 	if err := checkWantedFormat(caps, wants); err != nil {
 		return Fetched{}, err
 	}
-	r := &sidebandReader{src: body}
+	r := &sidebandReader{packetReader: &packetReader{src: body}}
 	if err := findPackfile(r); err != nil {
 		return Fetched{}, err
 	}

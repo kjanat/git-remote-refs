@@ -1,6 +1,7 @@
 package smarthttpsession
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"io"
@@ -25,11 +26,7 @@ func Open(ctx context.Context, httpClient *http.Client, maximumResponseBytes int
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	response, err := session.exchange(remote.DiscoveryRequest())
-	if err != nil {
-		return nil, err
-	}
-	if err := remote.AcceptDiscovery(response); err != nil {
+	if err := session.exchange(remote.DiscoveryRequest(), remote.ReadDiscovery); err != nil {
 		return nil, err
 	}
 	return session, nil
@@ -58,15 +55,14 @@ func (session *Session) ListRefs(prefixes []string) (gitprotocol.RefList, error)
 		return gitprotocol.RefList{}, err
 	}
 	if pending, send := request.Get(); send {
-		response, err := session.exchange(pending)
-		if err != nil {
+		// Publish the listing only once the transport has also closed successfully.
+		candidate := *session.remote
+		if err := session.exchange(pending, candidate.ReadList); err != nil {
 			// A transport failure completes the pending listing without an HTTP reply.
 			_ = session.remote.AcceptList(gitprotocol.HTTPResponse{})
 			return gitprotocol.RefList{}, err
 		}
-		if err := session.remote.AcceptList(response); err != nil {
-			return gitprotocol.RefList{}, err
-		}
+		session.remote = &candidate
 	}
 	return session.remote.Refs()
 }
@@ -108,18 +104,23 @@ func responseMetadata(resp *http.Response) gitprotocol.HTTPResponse {
 	return response
 }
 
-func (session *Session) exchange(request gitprotocol.HTTPRequest) (gitprotocol.HTTPResponse, error) {
+func (session *Session) exchange(request gitprotocol.HTTPRequest, decode func(gitprotocol.HTTPResponse, io.Reader) error) error {
 	resp, err := session.send(request)
 	if err != nil {
-		return gitprotocol.HTTPResponse{}, err
+		return err
 	}
-	response := responseMetadata(resp)
-	err = consumeResponse(session.ctx, resp, session.maximumResponseBytes, func(body io.Reader) error {
-		var readErr error
-		response.Body, readErr = io.ReadAll(body)
-		return readErr
+	return consumeResponse(session.ctx, resp, session.maximumResponseBytes, func(body io.Reader) error {
+		reader := bufio.NewReader(body)
+		err := decode(responseMetadata(resp), reader)
+		// Preserve transport and size-limit errors even if a malformed listing
+		// failed before EOF. consumeResponse bounds this drain and records errors.
+		if err != nil {
+			if _, readErr := io.Copy(io.Discard, reader); readErr != nil {
+				return readErr
+			}
+		}
+		return err
 	})
-	return response, err
 }
 
 func (session *Session) GetObjects(ids []string) ([]*gitprotocol.IdentifiedObject, error) {
