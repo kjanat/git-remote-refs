@@ -16,6 +16,7 @@ mod resolve;
 
 pub use discovery::Capabilities;
 pub use discovery::Discovery;
+pub use discovery::DiscoveryDecoder;
 pub use discovery::parse_advertisement;
 pub use discovery::parse_discovery;
 pub use error::Error;
@@ -39,6 +40,7 @@ pub use oid::ObjectId;
 pub use pack::Limits;
 pub use refs::Ref;
 pub use refs::RefList;
+pub use refs::RefListDecoder;
 pub use refs::check_ref_name;
 pub use refs::parse_ls_refs;
 pub use resolve::Resolution;

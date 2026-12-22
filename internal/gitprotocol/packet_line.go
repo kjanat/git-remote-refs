@@ -3,6 +3,8 @@ package gitprotocol
 import (
 	"bytes"
 	"fmt"
+	"io"
+	"slices"
 )
 
 // Git's pkt-line format caps a packet at 65520 bytes including its 4-byte length (gitprotocol-common(5)).
@@ -23,19 +25,62 @@ type packet struct {
 }
 
 type packetReader struct {
-	input []byte
+	input     []byte
+	header    [4]byte
+	src       io.Reader
+	lookahead *packet
 }
 
 func newPacketReader(input []byte) *packetReader { return &packetReader{input: input} }
 
-func (reader *packetReader) isEmpty() bool { return len(reader.input) == 0 }
-
-func (reader *packetReader) peek() (packet, error) {
-	lookahead := packetReader{input: reader.input}
-	return lookahead.read()
+func (reader *packetReader) isEmpty() bool {
+	if reader.lookahead != nil {
+		return false
+	}
+	if reader.src == nil {
+		return len(reader.input) == 0
+	}
+	var probe [1]byte
+	_, err := io.ReadFull(reader.src, probe[:])
+	return err == io.EOF
 }
 
+func (reader *packetReader) peek() (packet, error) {
+	if reader.lookahead == nil {
+		next, err := reader.read()
+		if err != nil {
+			return packet{}, err
+		}
+		reader.lookahead = &next
+	}
+	return *reader.lookahead, nil
+}
+
+// Streamed payloads borrow the scratch buffer until the next packet.
 func (reader *packetReader) read() (packet, error) {
+	if reader.lookahead != nil {
+		next := *reader.lookahead
+		reader.lookahead = nil
+		return next, nil
+	}
+	if reader.src != nil {
+		header := reader.header[:]
+		if _, err := io.ReadFull(reader.src, header); err != nil {
+			return packet{}, protocolViolation("truncated packet header")
+		}
+		size, err := packetSize(header)
+		if err != nil {
+			return packet{}, err
+		}
+		if size < 4 {
+			return packet{kind: packetKind(size)}, nil
+		}
+		reader.input = slices.Grow(reader.input[:0], size-4)[:size-4]
+		if _, err := io.ReadFull(reader.src, reader.input); err != nil {
+			return packet{}, protocolViolation("truncated packet")
+		}
+		return packet{kind: packetKindData, payload: reader.input}, nil
+	}
 	if len(reader.input) < 4 {
 		return packet{}, protocolViolation("truncated packet header")
 	}

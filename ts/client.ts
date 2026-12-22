@@ -223,14 +223,14 @@ export function createClient(
 	async function consumeResponse(
 		response: Response,
 		maxBytes: number,
-		consume: (chunk: Uint8Array, offset: number) => void,
+		consume: (chunk: Uint8Array) => void,
 		signal?: AbortSignal,
-	): Promise<number> {
+	): Promise<void> {
 		const { body } = response;
-		if (!body) return 0;
+		if (!body) return;
 		if (!response.ok) {
 			void body.cancel().catch(() => {});
-			return 0;
+			return;
 		}
 		const reader = body.getReader();
 		const cancel = () => {
@@ -266,7 +266,10 @@ export function createClient(
 						},
 					);
 				}
-				consume(value, length);
+				// Bound each wasm-bindgen transfer even for a single large Response chunk.
+				for (let offset = 0; offset < value.length; offset += 65536) {
+					consume(value.subarray(offset, offset + 65536));
+				}
 				length = nextLength;
 			}
 		} catch (error) {
@@ -276,7 +279,6 @@ export function createClient(
 			signal?.removeEventListener('abort', cancel);
 			reader.releaseLock();
 		}
-		return length;
 	}
 
 	async function session<T>(
@@ -303,19 +305,13 @@ export function createClient(
 			...(request.body && { body: new Uint8Array(request.body) }),
 			...(signal && { signal }),
 		});
-		const buffered = async (request: GitRequest): Promise<Reply> => {
+		const streamRefs = async (request: GitRequest): Promise<Reply> => {
 			const response = await send(request);
-			let bytes = new Uint8Array();
-			const length = await consumeResponse(response, maxResponseBytes, (chunk, offset) => {
-				const needed = offset + chunk.byteLength;
-				if (needed > bytes.byteLength) {
-					const expanded = new Uint8Array(Math.min(maxResponseBytes, Math.max(needed, bytes.byteLength * 2)));
-					expanded.set(bytes);
-					bytes = expanded;
-				}
-				bytes.set(chunk, offset);
-			}, signal);
-			return [response.status, response.headers.get('content-type'), bytes.subarray(0, length)];
+			const push = request.method === 'GET' ? remote.pushDiscovery.bind(remote) : remote.pushList.bind(remote);
+			await consumeResponse(response, maxResponseBytes, push, signal);
+			signal?.throwIfAborted();
+			// bindRemote completes the pending operation with the HTTP metadata.
+			return [response.status, response.headers.get('content-type'), new Uint8Array()];
 		};
 		const prepareFetch = async (request: GitRequest, wants: string[]) => {
 			const response = await send(request);
@@ -328,12 +324,7 @@ export function createClient(
 			}
 
 			try {
-				await consumeResponse(response, maxResponseBytes, chunk => {
-					// Limit each wasm-bindgen transfer even for a single large Response chunk.
-					for (let offset = 0; offset < chunk.length; offset += 65536) {
-						stream.push(chunk.subarray(offset, offset + 65536));
-					}
-				}, signal);
+				await consumeResponse(response, maxResponseBytes, chunk => stream.push(chunk), signal);
 				signal?.throwIfAborted();
 				return () => stream.finish();
 			} catch (error) {
@@ -344,7 +335,7 @@ export function createClient(
 		try {
 			const exchange = bindRemote<GitRequest, Reply, RefList, Fetched>(
 				remote,
-				buffered,
+				streamRefs,
 				[0, null, new Uint8Array()],
 				prepareFetch,
 			);

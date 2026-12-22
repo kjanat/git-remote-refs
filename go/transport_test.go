@@ -126,7 +126,7 @@ func TestResponseLimitWithBodyErrors(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: body, ContentLength: -1}, nil
 		})},
 	}
-	_, err := s.exchange(protocolRequest{method: http.MethodGet, url: "https://example.com/repo"})
+	_, err := s.exchange(protocolRequest{method: http.MethodGet, url: "https://example.com/repo"}, func(context.Context, []byte) error { t.Fatal("passed oversized chunk to component"); return nil })
 	wantCode(t, err, CodeLimitExceeded, 0, "HTTP response exceeds 5 bytes")
 	if !errors.Is(err, readErr) || !errors.Is(err, closeErr) {
 		t.Fatalf("expected read and close errors, got %v", err)

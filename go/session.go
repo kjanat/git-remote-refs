@@ -47,7 +47,7 @@ func (s *Session) discover() error {
 	if err != nil {
 		return err
 	}
-	response, err := s.exchange(request)
+	response, err := s.exchange(request, s.remote.pushDiscovery)
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func (s *Session) ListRefs(prefixes ...string) (*RefList, error) {
 		return nil, err
 	}
 	if send {
-		response, err := s.exchange(request)
+		response, err := s.exchange(request, s.remote.pushList)
 		if err != nil {
 			// A transport failure completes the pending listing without an HTTP reply.
 			finishErr := s.remote.completeListingAfterTransportFailure(context.WithoutCancel(s.ctx))
@@ -168,16 +168,27 @@ func responseMetadata(resp *http.Response) protocolResponse {
 	return protocolResponse{status: uint16(resp.StatusCode), contentType: resp.Header.Get("Content-Type")}
 }
 
-func (s *Session) exchange(request protocolRequest) (protocolResponse, error) {
+type componentWriter struct {
+	ctx  context.Context
+	push func(context.Context, []byte) error
+}
+
+func (w componentWriter) Write(chunk []byte) (int, error) {
+	if err := w.push(w.ctx, chunk); err != nil {
+		return 0, err
+	}
+	return len(chunk), nil
+}
+
+// Only commit the streamed response after the HTTP limit, EOF and close checks.
+func (s *Session) exchange(request protocolRequest, push func(context.Context, []byte) error) (protocolResponse, error) {
 	resp, err := s.send(request)
 	if err != nil {
 		return protocolResponse{}, err
 	}
-	response := responseMetadata(resp)
 	err = consumeResponse(s.ctx, resp, s.maxResponseBytes, func(body io.Reader) error {
-		var readErr error
-		response.body, readErr = io.ReadAll(body)
-		return readErr
+		_, err := io.CopyBuffer(componentWriter{s.ctx, push}, body, make([]byte, 64<<10))
+		return err
 	})
-	return response, err
+	return responseMetadata(resp), err
 }

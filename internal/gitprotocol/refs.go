@@ -304,7 +304,10 @@ func ParseLsRefs(capabilities Capabilities, response HTTPResponse, prefixes []st
 	if err != nil {
 		return RefList{}, err
 	}
-	reader := newPacketReader(body)
+	return parseRefs(format, newPacketReader(body), prefixes)
+}
+
+func parseRefs(format ObjectFormat, reader *packetReader, prefixes []string) (RefList, error) {
 	list := newRefList(format)
 	for {
 		line, more, err := reader.line()

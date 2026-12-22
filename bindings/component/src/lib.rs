@@ -250,6 +250,13 @@ impl GuestRemote for Remote {
         self.remote.discovery_request().into()
     }
 
+    fn push_discovery(&self, chunk: Vec<u8>) {
+        self.state.borrow_mut().push_discovery(&chunk)
+    }
+    fn push_list(&self, chunk: Vec<u8>) -> Result<(), Error> {
+        Ok(self.state.borrow_mut().push_list(&chunk)?)
+    }
+
     fn accept_discovery(&self, reply: Response) -> Result<(), Error> {
         self.state
             .borrow_mut()

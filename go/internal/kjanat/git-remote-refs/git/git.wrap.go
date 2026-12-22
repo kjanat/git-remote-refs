@@ -29,6 +29,8 @@ type gitWrapper struct {
 	fnRemoteFetchRequest     *host.ExportedFunc
 	fnRemoteListRequest      *host.ExportedFunc
 	fnRemoteObjectFormat     *host.ExportedFunc
+	fnRemotePushDiscovery    *host.ExportedFunc
+	fnRemotePushList         *host.ExportedFunc
 	fnRemoteRefs             *host.ExportedFunc
 	fnRemoteResolve          *host.ExportedFunc
 }
@@ -52,6 +54,8 @@ func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstan
 	w_.fnRemoteFetchRequest = host.LookupExport(callee, "[method]remote.fetch-request")
 	w_.fnRemoteListRequest = host.LookupExport(callee, "[method]remote.list-request")
 	w_.fnRemoteObjectFormat = host.LookupExport(callee, "[method]remote.object-format")
+	w_.fnRemotePushDiscovery = host.LookupExport(callee, "[method]remote.push-discovery")
+	w_.fnRemotePushList = host.LookupExport(callee, "[method]remote.push-list")
 	w_.fnRemoteRefs = host.LookupExport(callee, "[method]remote.refs")
 	w_.fnRemoteResolve = host.LookupExport(callee, "[method]remote.resolve")
 	return w_
@@ -601,6 +605,86 @@ func (d_ *remoteRemote) ObjectFormat(ctx context.Context) (ResultObjectFormatErr
 			},
 			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemResultObjectFormatError(ctx, caller, callee, d_.w.callerInst, d_.w, d_.w.fnRemoteObjectFormat.ResultType(0), uint32(stack[0])); err_ != nil {
+					return err_
+				} else {
+					resVal_ = v_
+				}
+				return nil
+			},
+		)
+		if callErr_ != nil {
+			return nil, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
+		}
+	}
+	return resVal_, nil
+}
+
+func (d_ *remoteRemote) PushDiscovery(ctx context.Context, chunk []uint8) error {
+	arg0_ := chunk
+	{
+		callErr_ := d_.w.fnRemotePushDiscovery.CallRaw(ctx, d_.w.callerInst,
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				{
+					tr_ := d_.w.fnRemotePushDiscovery.ParamType(0).(wacogo.TypeBorrow).ResourceType
+					callerH_, err_ := d_.h.bind(caller, d_.w.callerInst)
+					if err_ != nil {
+						return err_
+					}
+					srcH_, err_ := caller.LookupBorrowable(tr_, callerH_)
+					if err_ != nil {
+						return err_
+					}
+					dstH_, err_ := srcH_.LendTo(callee.TransferTarget(), callee.Task())
+					if err_ != nil {
+						return err_
+					}
+					stack[0] = uint64(dstH_.HandleID())
+				}
+				if err_ := lowerFlatListU8(ctx, caller, callee, d_.w.callerInst, d_.w.fnRemotePushDiscovery.ParamType(1), stack[1:3], arg0_); err_ != nil {
+					return err_
+				}
+				return nil
+			},
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				return nil
+			},
+		)
+		if callErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
+		}
+	}
+	return nil
+}
+
+func (d_ *remoteRemote) PushList(ctx context.Context, chunk []uint8) (Result_Error, error) {
+	var resVal_ Result_Error
+	arg0_ := chunk
+	{
+		callErr_ := d_.w.fnRemotePushList.CallRaw(ctx, d_.w.callerInst,
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				{
+					tr_ := d_.w.fnRemotePushList.ParamType(0).(wacogo.TypeBorrow).ResourceType
+					callerH_, err_ := d_.h.bind(caller, d_.w.callerInst)
+					if err_ != nil {
+						return err_
+					}
+					srcH_, err_ := caller.LookupBorrowable(tr_, callerH_)
+					if err_ != nil {
+						return err_
+					}
+					dstH_, err_ := srcH_.LendTo(callee.TransferTarget(), callee.Task())
+					if err_ != nil {
+						return err_
+					}
+					stack[0] = uint64(dstH_.HandleID())
+				}
+				if err_ := lowerFlatListU8(ctx, caller, callee, d_.w.callerInst, d_.w.fnRemotePushList.ParamType(1), stack[1:3], arg0_); err_ != nil {
+					return err_
+				}
+				return nil
+			},
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				if v_, err_ := liftMemResult_Error(ctx, caller, callee, d_.w.callerInst, d_.w, d_.w.fnRemotePushList.ResultType(0), uint32(stack[0])); err_ != nil {
 					return err_
 				} else {
 					resVal_ = v_

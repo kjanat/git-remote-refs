@@ -1,7 +1,9 @@
 package gitprotocol
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"slices"
 )
 
@@ -36,13 +38,20 @@ func (session *RemoteSession) DiscoveryRequest() HTTPRequest {
 }
 
 func (session *RemoteSession) AcceptDiscovery(response HTTPResponse) error {
+	return session.ReadDiscovery(response, bytes.NewReader(response.Body))
+}
+
+func (session *RemoteSession) ReadDiscovery(response HTTPResponse, body io.Reader) error {
 	session.list = nil
 	if session.listing == listingPending {
 		session.listing = listingStale
 		session.prefixes = nil
 	}
 	session.discovery = nil
-	discovery, err := ParseDiscovery(response)
+	if _, err := successfulResponseBody(response, advertisementContentType); err != nil {
+		return err
+	}
+	discovery, err := parseDiscovery(&packetReader{src: body})
 	if err != nil {
 		return err
 	}
@@ -119,6 +128,10 @@ func (session *RemoteSession) ListRequest(prefixes []string) (OptionalValue[HTTP
 }
 
 func (session *RemoteSession) AcceptList(response HTTPResponse) error {
+	return session.ReadList(response, bytes.NewReader(response.Body))
+}
+
+func (session *RemoteSession) ReadList(response HTTPResponse, body io.Reader) error {
 	slot, prefixes := session.listing, session.prefixes
 	session.listing, session.prefixes = listingIdle, nil
 	capabilities, err := session.protocolV2Capabilities()
@@ -131,7 +144,10 @@ func (session *RemoteSession) AcceptList(response HTTPResponse) error {
 	case listingIdle:
 		return protocolViolation("no ref listing request is pending")
 	}
-	list, err := ParseLsRefs(capabilities, response, prefixes)
+	if _, err := successfulResponseBody(response, resultContentType); err != nil {
+		return err
+	}
+	list, err := parseRefs(capabilities.ObjectFormat(), &packetReader{src: body}, prefixes)
 	if err != nil {
 		return err
 	}

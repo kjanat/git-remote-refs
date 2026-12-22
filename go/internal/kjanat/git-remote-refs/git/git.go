@@ -130,6 +130,10 @@ type Remote interface {
 	ListRequest(ctx context.Context, prefixes []string) (ResultOptionRequestError, error)
 	// Reads the last accepted discovery without disturbing pending or completed listings.
 	ObjectFormat(ctx context.Context) (ResultObjectFormatError, error)
+	// Supply optional body chunks before accept-discovery at EOF.
+	PushDiscovery(ctx context.Context, chunk []uint8) error
+	// Supply optional body chunks before accept-list at EOF.
+	PushList(ctx context.Context, chunk []uint8) (Result_Error, error)
 	// Returns the current listing once it has completed successfully.
 	Refs(ctx context.Context) (ResultRefListError, error)
 	// Checks Git candidates against the current listing and reports gaps in coverage.

@@ -14,7 +14,7 @@ use git_remote_refs::Response;
 enum Listing {
     #[default]
     Idle,
-    Pending(Vec<String>),
+    Pending(Vec<String>, Box<git::RefListDecoder>),
     Stale,
 }
 
@@ -22,6 +22,7 @@ enum Listing {
 #[derive(Default)]
 pub struct State {
     discovery: Option<Discovery>,
+    incoming: git::DiscoveryDecoder,
     list: Option<RefList>,
     listing: Listing,
 }
@@ -31,14 +32,24 @@ fn not_ready() -> Error {
 }
 
 impl State {
-    /// Invalidates the previous session before parsing even a failed reply.
-    pub fn accept_discovery(&mut self, reply: &Response<'_>) -> Result<(), Error> {
+    fn invalidate(&mut self) {
         self.list = None;
-        if matches!(self.listing, Listing::Pending(_)) {
+        if matches!(self.listing, Listing::Pending(..)) {
             self.listing = Listing::Stale;
         }
         self.discovery = None;
-        self.discovery = Some(git::parse_discovery(reply)?);
+    }
+
+    /// The first discovery chunk invalidates previous observations.
+    pub fn push_discovery(&mut self, chunk: &[u8]) {
+        self.invalidate();
+        self.incoming.push(chunk);
+    }
+
+    /// Complete a streamed or one-shot reply, including failures.
+    pub fn accept_discovery(&mut self, reply: &Response<'_>) -> Result<(), Error> {
+        self.invalidate();
+        self.discovery = Some(std::mem::take(&mut self.incoming).finish(reply)?);
         Ok(())
     }
 
@@ -72,24 +83,35 @@ impl State {
                     return Err(Error::Protocol("a ref listing reply is still outstanding"));
                 }
                 let request = remote.ls_refs_request(capabilities, &borrowed)?;
+                let decoder = git::RefListDecoder::new(capabilities);
                 self.list = None;
-                self.listing = Listing::Pending(prefixes);
+                self.listing = Listing::Pending(prefixes, Box::new(decoder));
                 Ok(Some(request))
             }
         }
     }
 
+    /// Keep a streamed listing private until its HTTP exchange completes.
+    pub fn push_list(&mut self, chunk: &[u8]) -> Result<(), Error> {
+        match &mut self.listing {
+            Listing::Pending(_, decoder) => decoder.push(chunk),
+            Listing::Stale => return Err(Error::Protocol("ref listing predates rediscovery")),
+            Listing::Idle => return Err(Error::Protocol("no ref listing request is pending")),
+        }
+        Ok(())
+    }
+
     /// Consumes the outstanding reply once, including transport errors and stale replies.
     pub fn accept_list(&mut self, reply: &Response<'_>) -> Result<(), Error> {
         let pending = std::mem::take(&mut self.listing);
-        let capabilities = self.capabilities()?;
-        let prefixes = match pending {
-            Listing::Pending(prefixes) => prefixes,
+        self.capabilities()?;
+        let (prefixes, decoder) = match pending {
+            Listing::Pending(prefixes, decoder) => (prefixes, decoder),
             Listing::Stale => return Err(Error::Protocol("ref listing predates rediscovery")),
             Listing::Idle => return Err(Error::Protocol("no ref listing request is pending")),
         };
         let borrowed: Vec<&str> = prefixes.iter().map(String::as_str).collect();
-        self.list = Some(git::parse_ls_refs(capabilities, reply, &borrowed)?);
+        self.list = Some(decoder.finish(reply, &borrowed)?);
         Ok(())
     }
 

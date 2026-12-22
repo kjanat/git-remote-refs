@@ -6,6 +6,12 @@ cargo add git-remote-refs
 
 The [crate](https://docs.rs/git-remote-refs) uses `no_std` with `alloc`. It builds Git requests and parses responses. Your HTTP client handles I/O, authentication, cancellation and timeouts.
 
+## Decode discovery and listings incrementally
+
+Create a `DiscoveryDecoder::default()` for an advertisement or a `RefListDecoder::new(&capabilities)` for a v2 listing. Pass each body chunk to `push`, including packet headers. At HTTP EOF use `finish(&response)` for discovery or `finish(&response, &prefixes)` for a listing. Set `response.body` to any bytes you have yet to feed, or `&[]` if you pushed the entire body.
+
+Both decoders report parse errors at completion. Limit the total HTTP bytes in the transport and drop the decoder on cancellation. The one-shot functions use the same parsers.
+
 ## Resolve a short name
 
 The example takes a `send` function so you can use your own HTTP client. Forward the request method, URL, headers and body. Return the status, optional content type and raw response bytes, including the status for HTTP errors.

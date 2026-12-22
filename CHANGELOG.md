@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Add `mise run bench` to compare latency and peak memory across Rust, both Go clients, JavaScript runtimes, browsers, Cloudflare Workers and the DreamCLI binary. Every target queries a local repository through `git http-backend`. The harness records the tool versions used for each run.
+- Stream discovery and ref listings in JavaScript and both Go clients. Rust exposes `DiscoveryDecoder` and `RefListDecoder`. All clients validate the complete response before returning refs.
+- The Go component host requires matching `push-discovery` and `push-list` exports. Existing hosts can still pass complete responses.
+
 ## [0.8.0] - 2026-12-22
 
 - Add JavaScript `withSession`, `getObjects` and `peelMany` across all entry points. Batches preserve input order, reuse verified objects and recover from filtered pack omissions with up to eight splits per call.

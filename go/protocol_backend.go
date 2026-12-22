@@ -37,6 +37,8 @@ type protocolBackend interface {
 
 type protocolRemote interface {
 	discoveryRequest(ctx context.Context) (protocolRequest, error)
+	pushDiscovery(ctx context.Context, chunk []byte) error
+	pushList(ctx context.Context, chunk []byte) error
 	acceptDiscovery(ctx context.Context, response protocolResponse) error
 	objectFormat(ctx context.Context) (ObjectFormat, error)
 	advertisement(ctx context.Context) (*RefList, error)

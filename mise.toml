@@ -67,6 +67,10 @@ jstypes.run   = "npm exec --no -- tsrs -p tsconfig.json"
 rstest.run    = "cargo nextest run{{vars.cargo_locked}} --workspace"
 rstest.vars   = { cargo_locked = "{% if env.CI | default(value='false') == 'true' %} --locked{% endif %}" }
 
+[tasks.bench]
+description = "Compare two Git revisions across all runtime targets on Linux"
+run         = "python3 -B tests/bench/bench.py"
+
 [tasks.test]
 run     = [
   { task = "golint" },

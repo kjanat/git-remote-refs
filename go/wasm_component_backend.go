@@ -71,6 +71,18 @@ func (remote wasmComponentRemote) discoveryRequest(ctx context.Context) (protoco
 	return componentRequest(request), nil
 }
 
+func (remote wasmComponentRemote) pushDiscovery(ctx context.Context, chunk []byte) error {
+	return remote.handle.PushDiscovery(ctx, chunk)
+}
+
+func (remote wasmComponentRemote) pushList(ctx context.Context, chunk []byte) error {
+	result, err := remote.handle.PushList(ctx, chunk)
+	if err != nil {
+		return err
+	}
+	return unit(result)
+}
+
 func (remote wasmComponentRemote) acceptDiscovery(ctx context.Context, response protocolResponse) error {
 	result, err := remote.handle.AcceptDiscovery(ctx, componentResponse(response))
 	if err != nil {
@@ -189,22 +201,6 @@ func (remote wasmComponentRemote) fetchRequest(ctx context.Context, oids []strin
 	return protocolRequest{}, unexpected(result)
 }
 
-type decoderWriter struct {
-	ctx    context.Context
-	handle *git.FetchDecoderHandle
-}
-
-func (w decoderWriter) Write(p []byte) (int, error) {
-	result, err := w.handle.Push(w.ctx, p)
-	if err != nil {
-		return 0, err
-	}
-	if err := unit(result); err != nil {
-		return 0, err
-	}
-	return len(p), nil
-}
-
 func (remote wasmComponentRemote) acceptFetch(ctx context.Context, response protocolResponse, oids []string, body io.Reader) (objects fetchedObjects, err error) {
 	metadata := componentResponse(response)
 	started, err := remote.handle.BeginFetch(ctx, metadata.Status, metadata.ContentType, oids)
@@ -228,7 +224,14 @@ func (remote wasmComponentRemote) acceptFetch(ctx context.Context, response prot
 			err = errors.Join(err, dropErr)
 		}
 	}()
-	if _, err := io.CopyBuffer(decoderWriter{ctx, decoder}, body, make([]byte, 64<<10)); err != nil {
+	push := func(ctx context.Context, p []byte) error {
+		result, err := decoder.Push(ctx, p)
+		if err != nil {
+			return err
+		}
+		return unit(result)
+	}
+	if _, err := io.CopyBuffer(componentWriter{ctx, push}, body, make([]byte, 64<<10)); err != nil {
 		return fetchedObjects{}, err
 	}
 	result, err := decoder.Finish(ctx)
