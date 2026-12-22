@@ -29,9 +29,13 @@ The component constructs Git requests. Your host sends each request using the su
 | Resolve  | Read `refs()` for exact names. For a short name, use `candidates(name)` as the listing prefixes and then call `resolve(name)`.                      |
 | Fetch    | Send `fetch-request(oids)` and pass the response and the same IDs to `accept-fetch`.                                                                |
 
+For incremental discovery, pass each body chunk to `push-discovery`. At HTTP EOF call `accept-discovery` with the status, content type and any remaining bytes. Use `push-list` and `accept-list` the same way for a v2 listing. Use an empty body if you already supplied every byte. The first discovery chunk clears the previous observation. A listing stays private until completion. On transport failure, complete the corresponding operation with status zero and an empty body.
+
+The Go host requires both chunk methods. Older hosts can still pass a complete response to the corresponding `accept` method. The wasm-bindgen names are `pushDiscovery`, `acceptDiscovery`, `pushList` and `acceptList`.
+
 For streaming fetches, call `begin-fetch(status, content-type, oids)` with the IDs from the request. Pass each body chunk to `fetch-decoder.push` and call `finish` once at HTTP EOF. It returns each verified object once, including extras. Index the objects by ID to recover request order. Drop the decoder on success, error or cancellation. The Go host requires these exports and rejects older components. The buffered `accept-fetch` method remains available.
 
-Keep only one discovery in flight per remote. Replies carry no request ID, so a late response can overwrite a newer one. `discovery-request()` only builds a request. Until you call `accept-discovery`, `object-format()` still reads the last accepted discovery. Reading the format leaves pending and completed listings intact.
+Keep only one discovery in flight per remote. Replies carry no request ID, so a late response can overwrite a newer one. `discovery-request()` only builds a request. Until the first `push-discovery` or `accept-discovery` call, `object-format()` still reads the last accepted discovery. Reading the format leaves pending and completed listings intact.
 
 Every `accept-discovery` call clears the previous format, refs and capabilities before parsing the response. If the transport fails, call `accept-discovery` with status `0`, no content type and an empty body. Expect an error. The format stays unavailable until discovery succeeds again. In JavaScript, use `acceptDiscovery(0, undefined, new Uint8Array())`.
 

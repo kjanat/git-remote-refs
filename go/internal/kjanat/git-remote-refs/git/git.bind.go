@@ -147,6 +147,16 @@ func NewFactory(ctx context.Context, e *wacogo.Engine) (*Factory, error) {
 		Results: []host.ResultDecl{{Name: "", Type: host.Result{Ok: typObjectFormat_, Err: typError_}}},
 	}, wrapRemoteObjectFormat(f_))
 
+	b_.AddFunction("[method]remote.push-discovery", &host.FuncType{
+		Params:  []host.Param{{Name: "self", Type: f_.remoteRT.Borrow()}, {Name: "chunk", Type: host.List{Elem: host.U8}}},
+		Results: []host.ResultDecl{},
+	}, wrapRemotePushDiscovery(f_))
+
+	b_.AddFunction("[method]remote.push-list", &host.FuncType{
+		Params:  []host.Param{{Name: "self", Type: f_.remoteRT.Borrow()}, {Name: "chunk", Type: host.List{Elem: host.U8}}},
+		Results: []host.ResultDecl{{Name: "", Type: host.Result{Err: typError_}}},
+	}, wrapRemotePushList(f_))
+
 	b_.AddFunction("[method]remote.refs", &host.FuncType{
 		Params:  []host.Param{{Name: "self", Type: f_.remoteRT.Borrow()}},
 		Results: []host.ResultDecl{{Name: "", Type: host.Result{Ok: typRefList_, Err: typError_}}},
@@ -3313,6 +3323,63 @@ func wrapRemoteObjectFormat(f *Factory) host.Func {
 			}
 		}
 		if err_ := fromGoMemResultObjectFormatError(ctx, cc, h, outPtr_, result_); err_ != nil {
+			return err_
+		}
+		stack[0] = uint64(outPtr_)
+		return nil
+	}
+}
+
+func wrapRemotePushDiscovery(f *Factory) host.Func {
+	return func(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64) error {
+		fnType_ := cc.Instance().ExportedFunc("[method]remote.push-discovery").Type()
+		_ = fnType_
+		selfObj_, ok_ := h.LookupResource(host.ExternHandle(uint32(stack[0])))
+		if !ok_ {
+			return fmt.Errorf("wacogo/witgen: [method]remote.push-discovery: missing rep")
+		}
+		self_ := selfObj_.(Remote)
+		var chunk []uint8
+		{
+			v_, err_ := toGoFlatListU8(ctx, cc, h, fnType_.Params[1].Type, stack[1:3])
+			if err_ != nil {
+				return err_
+			}
+			chunk = v_
+		}
+		if err_ := self_.PushDiscovery(ctx, chunk); err_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]remote.push-discovery: impl returned error: %w", err_)
+		}
+		return nil
+	}
+}
+
+func wrapRemotePushList(f *Factory) host.Func {
+	return func(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64) error {
+		fnType_ := cc.Instance().ExportedFunc("[method]remote.push-list").Type()
+		_ = fnType_
+		selfObj_, ok_ := h.LookupResource(host.ExternHandle(uint32(stack[0])))
+		if !ok_ {
+			return fmt.Errorf("wacogo/witgen: [method]remote.push-list: missing rep")
+		}
+		self_ := selfObj_.(Remote)
+		var chunk []uint8
+		{
+			v_, err_ := toGoFlatListU8(ctx, cc, h, fnType_.Params[1].Type, stack[1:3])
+			if err_ != nil {
+				return err_
+			}
+			chunk = v_
+		}
+		outPtr_, rerr_ := cc.Realloc(ctx, 0, 0, 4, 16)
+		if rerr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]remote.push-list: realloc failed: %w", rerr_)
+		}
+		result_, implErr_ := self_.PushList(ctx, chunk)
+		if implErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]remote.push-list: impl returned error: %w", implErr_)
+		}
+		if err_ := fromGoMemResult_Error(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
 		}
 		stack[0] = uint64(outPtr_)

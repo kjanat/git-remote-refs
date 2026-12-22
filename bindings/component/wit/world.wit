@@ -151,6 +151,10 @@ interface git {
         constructor(url: string) -> result<remote, error>;
         /// Builds a request without changing the last accepted discovery. Allow one discovery in flight per remote.
         discovery-request: func() -> request;
+        /// Supply optional body chunks before accept-discovery at EOF.
+        push-discovery: func(chunk: list<u8>);
+        /// Supply optional body chunks before accept-list at EOF.
+        push-list: func(chunk: list<u8>) -> result<_, error>;
         /// Clears the previous format, refs and capabilities even on failure. Report transport failure with status zero and an empty body. Outstanding listing replies become stale.
         accept-discovery: func(response: response) -> result<_, error>;
         /// Reads the last accepted discovery without disturbing pending or completed listings.

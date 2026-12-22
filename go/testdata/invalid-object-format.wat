@@ -18,6 +18,8 @@
     (i32.store (i32.const 36) (i32.const 512))
     (i32.store (i32.const 40) (i32.const 24))
     (i32.const 32))
+  (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.push-discovery") (param i32 i32 i32))
+  (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.push-list") (param i32 i32 i32) (result i32) unreachable)
   (data (i32.const 512) "https://example.com/repo")
   (func (export "cm32p2|kjanat:git-remote-refs/git|[method]remote.accept-discovery") (param i32 i32 i32 i32 i32 i32 i32) (result i32)
     (i32.const 80)) ;; ok(())

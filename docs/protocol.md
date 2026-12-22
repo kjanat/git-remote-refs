@@ -43,6 +43,8 @@ GitHub can serve an object that exists only in another fork of the repository. T
 
 ## Response memory
 
-Both Go clients and the JavaScript client decode fetch responses as they arrive. They keep enough compressed input to process packet boundaries and inflate objects. Native Go also reads discovery and ref listings one packet at a time, checking the final flush and HTTP EOF before publishing results. The JavaScript and Go component clients still buffer discovery and ref listings.
+Both Go clients and the JavaScript client decode discovery, ref listings and fetch responses incrementally. The Rust core also exposes these decoders for custom hosts. The HTTP limit counts all response bytes, including packet headers and progress messages.
+
+The clients check the final flush and HTTP EOF before publishing any refs. They validate even records outside the requested prefixes. They retain parsed refs, symrefs and capabilities, so memory use still grows with the number of records. A malformed listing can continue reading up to the HTTP limit so the caller still sees transport and response-size errors.
 
 A fetch can fail early on malformed packets or an excessive object count or size. Results become available only after HTTP EOF, the final flush, pack checksum, deltas and requested IDs have all been checked. The decoder retains inflated objects and pending deltas, so a highly compressed pack can still use substantial memory. Use smaller batches and set a lower HTTP response limit on constrained hosts.

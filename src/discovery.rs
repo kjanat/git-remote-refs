@@ -5,10 +5,10 @@ use crate::Response;
 use crate::http::ADVERTISEMENT;
 use crate::http::{self};
 use crate::pkt::Packet;
-use crate::pkt::Reader;
+use crate::pkt::Stream;
 use crate::pkt::Writer;
 use crate::pkt::text;
-use crate::refs::parse_v0;
+use crate::refs::Legacy;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
@@ -74,34 +74,102 @@ pub fn parse_advertisement(body: &[u8]) -> Result<RefList, Error> {
 }
 
 pub(crate) fn parse_body(body: &[u8]) -> Result<Discovery, Error> {
-    let mut reader = Reader::new(body);
-    if let Packet::Data(line) = reader.peek()?
-        && text(line) == b"# service=git-upload-pack"
-    {
-        reader.read()?;
-        if reader.read()? != Packet::Flush {
-            return Err(Error::Protocol("expected flush after service announcement"));
+    let mut decoder = DiscoveryDecoder::default();
+    decoder.push(body);
+    decoder.complete()
+}
+
+enum Phase {
+    Start,
+    Separator,
+    Version,
+    Legacy(Legacy),
+    V2(Capabilities),
+}
+
+/// Incremental Git service advertisement, including v0, v1 and v2.
+pub struct DiscoveryDecoder {
+    stream: Stream,
+    phase: Result<Phase, Error>,
+}
+impl Default for DiscoveryDecoder {
+    fn default() -> Self {
+        Self {
+            stream: Stream::default(),
+            phase: Ok(Phase::Start),
         }
     }
-    match reader.peek()? {
-        Packet::Data(line) if text(line) == b"version 2" => {
-            reader.read()?;
-            parse_capabilities(&mut reader).map(Discovery::V2)
+}
+impl DiscoveryDecoder {
+    /// Supply a chunk. A parse error discards pending refs and is reported at finish.
+    pub fn push(&mut self, chunk: &[u8]) {
+        let Ok(phase) = &mut self.phase else { return };
+        if let Err(err) = self
+            .stream
+            .push(chunk, "unexpected data after flush", |packet| {
+                phase.accept(packet)
+            })
+        {
+            self.phase = Err(err)
         }
-        Packet::Data(line) if text(line) == b"version 1" => {
-            reader.read()?;
-            parse_v0(&mut reader).map(Discovery::V0)
+    }
+    /// Validate HTTP metadata and any final bytes at EOF.
+    pub fn finish(mut self, response: &Response) -> Result<Discovery, Error> {
+        self.push(http::body(response, ADVERTISEMENT)?);
+        self.complete()
+    }
+    fn complete(self) -> Result<Discovery, Error> {
+        let phase = self.phase?;
+        self.stream.finish()?;
+        match phase {
+            Phase::Legacy(records) => records.finish().map(Discovery::V0),
+            Phase::V2(caps) => Ok(Discovery::V2(caps)),
+            _ => Err(Error::Protocol("empty ref advertisement")),
         }
-        _ => parse_v0(&mut reader).map(Discovery::V0),
+    }
+}
+impl Phase {
+    fn accept(&mut self, packet: Packet<'_>) -> Result<bool, Error> {
+        if matches!(self, Self::Start)
+            && matches!(packet, Packet::Data(data) if text(data)==b"# service=git-upload-pack")
+        {
+            *self = Self::Separator;
+            return Ok(false);
+        }
+        if matches!(self, Self::Separator) {
+            if packet != Packet::Flush {
+                return Err(Error::Protocol("expected flush after service announcement"));
+            }
+            *self = Self::Version;
+            return Ok(false);
+        }
+        let Some(line) = packet.line()? else {
+            return Ok(true);
+        };
+        if matches!(self, Self::Start | Self::Version) {
+            if line == b"version 2" {
+                *self = Self::V2(Capabilities {
+                    format: ObjectFormat::Sha1,
+                    entries: BTreeMap::new(),
+                });
+                return Ok(false);
+            }
+            *self = Self::Legacy(Legacy::new());
+            if line == b"version 1" {
+                return Ok(false);
+            }
+        }
+        match self {
+            Self::Legacy(records) => records.record(line)?,
+            Self::V2(caps) => caps.record(line)?,
+            _ => unreachable!(),
+        }
+        Ok(false)
     }
 }
 
-fn parse_capabilities(reader: &mut Reader) -> Result<Capabilities, Error> {
-    let mut capabilities = Capabilities {
-        format: ObjectFormat::Sha1,
-        entries: BTreeMap::new(),
-    };
-    while let Some(line) = reader.line()? {
+impl Capabilities {
+    fn record(&mut self, line: &[u8]) -> Result<(), Error> {
         let line =
             core::str::from_utf8(line).map_err(|_| Error::Protocol("capability is not UTF-8"))?;
         let (key, value) = match line.split_once('=') {
@@ -110,21 +178,17 @@ fn parse_capabilities(reader: &mut Reader) -> Result<Capabilities, Error> {
         };
         if key == "object-format" {
             // Git uses the first format for the advertised refs and the client's reply.
-            if capabilities.entries.contains_key(key) {
-                continue;
+            if self.entries.contains_key(key) {
+                return Ok(());
             }
-            capabilities.format = value
+            self.format = value
                 .and_then(|name| ObjectFormat::from_name(name.as_bytes()))
                 .ok_or(Error::UnsupportedObjectFormat)?;
         }
-        capabilities
-            .entries
-            .insert(key.into(), value.map(String::from));
+        self.entries.insert(key.into(), value.map(String::from));
+
+        Ok(())
     }
-    if !reader.is_empty() {
-        return Err(Error::Protocol("unexpected data after flush"));
-    }
-    Ok(capabilities)
 }
 
 #[cfg(test)]
@@ -132,6 +196,43 @@ mod tests {
     use super::*;
 
     const GITHUB_V2: &[u8] = b"001e# service=git-upload-pack\n0000000eversion 2\n0013ls-refs=unborn\n0027fetch=shallow wait-for-done filter\n0012server-option\n0017object-format=sha1\n0000";
+
+    #[test]
+    fn discovery_across_every_split_and_partial_eof() {
+        let expected = parse_body(GITHUB_V2).unwrap();
+        let reply = |body| Response {
+            status: 200,
+            content_type: Some(ADVERTISEMENT),
+            body,
+        };
+        for split in 0..=GITHUB_V2.len() {
+            let mut decoder = DiscoveryDecoder::default();
+            decoder.push(&GITHUB_V2[..split]);
+            assert_eq!(
+                decoder.finish(&reply(&GITHUB_V2[split..])).unwrap(),
+                expected
+            );
+        }
+        for tail in [b"0".as_slice(), b"0000"] {
+            let mut decoder = DiscoveryDecoder::default();
+            decoder.push(GITHUB_V2);
+            decoder.push(tail);
+            assert_eq!(
+                decoder.finish(&reply(&[])),
+                Err(Error::Protocol("unexpected data after flush"))
+            );
+        }
+        let mut decoder = DiscoveryDecoder::default();
+        decoder.push(b"zzzz");
+        assert_eq!(
+            decoder.finish(&Response {
+                status: 503,
+                content_type: None,
+                body: &[]
+            }),
+            Err(Error::Http(503))
+        );
+    }
 
     #[test]
     fn reads_v2_capabilities_with_or_without_service_line() {
@@ -207,10 +308,13 @@ mod tests {
             assert_eq!(caps.object_format(), first);
             assert_eq!(caps.get("object-format"), Some(Some(first.name())));
             let request = remote.ls_refs_request(&caps, &[]).unwrap();
-            let mut reader = Reader::new(&request.body);
-            assert_eq!(reader.line().unwrap(), Some(b"command=ls-refs".as_slice()));
+            let mut reader = crate::pkt::Reader::new(&request.body);
             assert_eq!(
-                reader.line().unwrap(),
+                reader.read().unwrap().line().unwrap(),
+                Some(b"command=ls-refs".as_slice())
+            );
+            assert_eq!(
+                reader.read().unwrap().line().unwrap(),
                 Some(format!("object-format={}", first.name()).as_bytes())
             );
             assert_eq!(reader.read().unwrap(), Packet::Delim);

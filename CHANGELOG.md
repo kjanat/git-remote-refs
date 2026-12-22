@@ -2,7 +2,8 @@
 
 ## [Unreleased]
 
-- Stream discovery and ref listings in the native Go client while validating the complete response.
+- Stream discovery and ref listings in JavaScript and both Go clients. Rust exposes `DiscoveryDecoder` and `RefListDecoder`. All clients validate the complete response before returning refs.
+- The Go component host requires matching `push-discovery` and `push-list` exports. Existing hosts can still pass complete responses.
 
 ## [0.8.0] - 2026-12-22
 

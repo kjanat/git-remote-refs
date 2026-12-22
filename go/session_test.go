@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -344,5 +345,56 @@ func TestSessionLifetime(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled session: %v", err)
+	}
+}
+
+func TestListingRejectsIncompleteAndTrailingPacketsBeforeRetry(t *testing.T) {
+	oid := strings.Repeat("a", 40)
+	record := pkt([]byte(oid + " refs/heads/main\n"))
+	// Span several host transfers, including records outside the requested prefix.
+	var body bytes.Buffer
+	body.Write(record)
+	for i := range 1600 {
+		body.Write(pkt([]byte(oid + " refs/tags/" + strings.Repeat("v", i%10) + strconv.Itoa(i) + "\n")))
+	}
+	var attempts atomic.Int32
+	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			backend.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", resultT)
+		_, _ = w.Write(body.Bytes())
+		w.(http.Flusher).Flush()
+		switch attempts.Add(1) {
+		case 1:
+			_, _ = io.WriteString(w, "000")
+		case 2:
+			_, _ = io.WriteString(w, "0000x")
+		case 3:
+			_, _ = w.Write(append(record, "0000"...))
+		default:
+			_, _ = io.WriteString(w, "0000")
+		}
+	})
+	err := shared.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
+		for _, detail := range []string{"truncated packet header", "unexpected data after flush", "duplicate ref name"} {
+			refs, err := s.ListRefs("refs/heads/")
+			wantCode(t, err, CodeProtocol, 0, detail)
+			if refs != nil {
+				t.Fatal("failed listing published refs")
+			}
+		}
+		refs, err := s.ListRefs("refs/heads/")
+		if err != nil {
+			return err
+		}
+		if len(refs.Refs) != 1 || refs.Refs["refs/heads/main"].OID != oid {
+			t.Fatalf("retry: %v", refs)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

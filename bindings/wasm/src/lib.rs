@@ -390,6 +390,18 @@ impl JsRemote {
         ts(&self.remote.discovery_request().into())
     }
 
+    /// Feed partial discovery data before calling acceptDiscovery at HTTP EOF.
+    #[wasm_bindgen(js_name=pushDiscovery)]
+    pub fn push_discovery(&mut self, chunk: &[u8]) {
+        self.state.push_discovery(chunk)
+    }
+
+    /// Feed a pending ls-refs response before calling acceptList at HTTP EOF.
+    #[wasm_bindgen(js_name=pushList)]
+    pub fn push_list(&mut self, chunk: &[u8]) -> Result<(), JsValue> {
+        self.state.push_list(chunk).map_err(error)
+    }
+
     /// Invalidates the previous session even on failure. Drain any outstanding listing reply before starting another.
     #[wasm_bindgen(js_name = acceptDiscovery)]
     pub fn accept_discovery(

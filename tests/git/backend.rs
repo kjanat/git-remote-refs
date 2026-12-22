@@ -1,5 +1,6 @@
 use git_remote_refs::Capabilities;
 use git_remote_refs::Discovery;
+use git_remote_refs::DiscoveryDecoder;
 use git_remote_refs::Error;
 use git_remote_refs::FetchDecoder;
 use git_remote_refs::Fetched;
@@ -9,6 +10,7 @@ use git_remote_refs::Object;
 use git_remote_refs::ObjectFormat;
 use git_remote_refs::ObjectId;
 use git_remote_refs::RefList;
+use git_remote_refs::RefListDecoder;
 use git_remote_refs::Remote;
 use git_remote_refs::Request;
 use git_remote_refs::Resolution;
@@ -47,7 +49,16 @@ fn remote(name: &str) -> Remote {
 }
 
 fn discover(name: &str, v2: bool) -> Result<Discovery, Error> {
-    parse_discovery(&exchange(&remote(name).discovery_request(), v2).response())
+    let reply = exchange(&remote(name).discovery_request(), v2);
+    let mut response = reply.response();
+    let expected = parse_discovery(&response);
+    let mut decoder = DiscoveryDecoder::default();
+    for byte in response.body.chunks(1) {
+        decoder.push(byte);
+    }
+    response.body = &[];
+    assert_eq!(decoder.finish(&response), expected);
+    expected
 }
 
 fn capabilities(name: &str) -> Capabilities {
@@ -62,12 +73,16 @@ fn list(name: &str, prefixes: &[&str]) -> RefList {
     let request = remote(name)
         .ls_refs_request(&capabilities, prefixes)
         .unwrap();
-    parse_ls_refs(
-        &capabilities,
-        &exchange(&request, true).response(),
-        prefixes,
-    )
-    .unwrap()
+    let reply = exchange(&request, true);
+    let mut response = reply.response();
+    let expected = parse_ls_refs(&capabilities, &response, prefixes).unwrap();
+    let mut decoder = RefListDecoder::new(&capabilities);
+    for byte in response.body.chunks(1) {
+        decoder.push(byte);
+    }
+    response.body = &[];
+    assert_eq!(decoder.finish(&response, prefixes).unwrap(), expected);
+    expected
 }
 
 fn fetched(name: &str, wants: &[ObjectId]) -> Result<Fetched, Error> {

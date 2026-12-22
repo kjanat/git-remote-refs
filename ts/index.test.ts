@@ -1251,3 +1251,64 @@ test('fetch stops reading on invalid pack headers and aborts', { timeout: 5000 }
 		assert.equal(posts, 1);
 	}
 });
+
+test('streamed listings reject bad framing and allow a fresh request', async () => {
+	const id = 'a'.repeat(40);
+	const line = '003d' + id + ' refs/heads/main\n';
+	const replies = [line + '000', line + '0000x', line + line + '0000', line + '0000'];
+	let post = 0;
+	await withSession(repo('sha1'), async s => {
+		for (let i = 0; i < 3; i++) await assert.rejects(s.listRefs(), { code: 'protocol' });
+		assert.equal((await s.listRefs()).refs.get('refs/heads/main')?.oid, id);
+	}, {
+		fetch(_url, init) {
+			const discovery = init.method === 'GET';
+			const data = Buffer.from(discovery ? '000eversion 2\n000cls-refs\n0000' : replies[post++]!);
+			return new Response(
+				new ReadableStream<Uint8Array>({
+					start(controller) {
+						for (const byte of data) controller.enqueue(Uint8Array.of(byte));
+						controller.close();
+					},
+				}),
+				{
+					headers: {
+						'content-type': discovery
+							? 'application/x-git-upload-pack-advertisement'
+							: 'application/x-git-upload-pack-result',
+					},
+				},
+			);
+		},
+	});
+	assert.equal(post, 4);
+});
+
+test('streamed Wasm ref state remains private until completion', async () => {
+	await init();
+	const { Remote } = await import('./wasm/git_remote_refs_wasm.js');
+	const remote = new Remote(repo('sha1'));
+	const type = 'application/x-git-upload-pack-advertisement';
+	const result = 'application/x-git-upload-pack-result';
+	const caps = Buffer.from('000eversion 2\n000cls-refs\n0000');
+	try {
+		remote.pushDiscovery(caps);
+		assert.throws(() => remote.objectFormat());
+		remote.acceptDiscovery(200, type, new Uint8Array());
+		remote.listRequest([]);
+		remote.pushList(Buffer.from('0000'));
+		assert.throws(() => remote.refs());
+		remote.pushDiscovery(caps);
+		remote.acceptDiscovery(200, type, new Uint8Array());
+		assert.throws(() => remote.acceptList(200, result, new Uint8Array()), { code: 'protocol' });
+		remote.listRequest([]);
+		remote.pushList(Buffer.from('00'));
+		assert.throws(() => remote.acceptList(0, null, new Uint8Array()), { code: 'http' });
+		remote.listRequest([]);
+		remote.pushList(Buffer.from('00'));
+		remote.acceptList(200, result, Buffer.from('00'));
+		assert.equal(remote.refs().refs.size, 0);
+	} finally {
+		remote.free();
+	}
+});

@@ -134,7 +134,7 @@ pub struct FetchDecoder {
     format: ObjectFormat,
     wants: Vec<ObjectId>,
     section: Section,
-    packet: Vec<u8>,
+    stream: crate::pkt::Stream,
     pack: Option<pack::Decoder>,
 }
 
@@ -161,42 +161,25 @@ impl FetchDecoder {
             format,
             wants: wants.to_vec(),
             section: Section::Header,
-            packet: Vec::new(),
+            stream: crate::pkt::Stream::default(),
             pack: Some(pack::Decoder::new(format, limits)),
         })
     }
 
     /// Supply arbitrary response chunks, including partial pkt-line headers.
     /// Any failure discards the decoder's pending objects.
-    pub fn push(&mut self, mut input: &[u8]) -> Result<(), Error> {
+    pub fn push(&mut self, input: &[u8]) -> Result<(), Error> {
         let mut pack = self
             .pack
             .take()
             .ok_or(Error::Protocol("failed fetch decoder"))?;
-        while !input.is_empty() {
-            if matches!(self.section, Section::Done) {
-                return Err(Error::Protocol("unexpected data after packfile"));
-            }
-            if self.packet.len() < 4 {
-                let take = input.len().min(4 - self.packet.len());
-                self.packet.extend_from_slice(&input[..take]);
-                input = &input[take..];
-                if self.packet.len() < 4 {
-                    break;
+        self.stream
+            .push(input, "unexpected data after packfile", |packet| {
+                if let Some(chunk) = self.section.accept(packet)? {
+                    pack.push(chunk)?;
                 }
-            }
-            let size = crate::pkt::packet_size(&self.packet)?.max(4);
-            let take = input.len().min(size - self.packet.len());
-            self.packet.extend_from_slice(&input[..take]);
-            input = &input[take..];
-            if self.packet.len() < size {
-                break;
-            }
-            if let Some(chunk) = self.section.accept(Reader::new(&self.packet).read()?)? {
-                pack.push(chunk)?;
-            }
-            self.packet.clear();
-        }
+                Ok(matches!(self.section, Section::Done))
+            })?;
         self.pack = Some(pack);
         Ok(())
     }
@@ -205,13 +188,7 @@ impl FetchDecoder {
     /// deltas, invalid objects and missing wants before returning the map.
     pub fn finish(self) -> Result<BTreeMap<ObjectId, Object>, Error> {
         let pack = self.pack.ok_or(Error::Protocol("failed fetch decoder"))?;
-        if !matches!(self.section, Section::Done) {
-            return Err(Error::Protocol(if self.packet.len() < 4 {
-                "truncated packet header"
-            } else {
-                "truncated packet"
-            }));
-        }
+        self.stream.finish()?;
         decode_objects(self.format, &self.wants, pack.finish()?)
     }
 }

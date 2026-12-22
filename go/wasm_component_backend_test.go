@@ -116,6 +116,15 @@ func (r faultyRemote) Advertisement(ctx context.Context) (git.ResultOptionRefLis
 	return inject(r.f, "Advertisement", func() (git.ResultOptionRefListError, error) { return r.real.Advertisement(ctx) })
 }
 
+func (r faultyRemote) PushDiscovery(ctx context.Context, chunk []byte) error {
+	_, err := inject(r.f, "PushDiscovery", func() (struct{}, error) { return struct{}{}, r.real.PushDiscovery(ctx, chunk) })
+	return err
+}
+
+func (r faultyRemote) PushList(ctx context.Context, chunk []byte) (git.Result_Error, error) {
+	return inject(r.f, "PushList", func() (git.Result_Error, error) { return r.real.PushList(ctx, chunk) })
+}
+
 func (r faultyRemote) AcceptDiscovery(ctx context.Context, response git.Response) (git.Result_Error, error) {
 	return inject(r.f, "AcceptDiscovery", func() (git.Result_Error, error) { return r.real.AcceptDiscovery(ctx, response) })
 }
@@ -236,6 +245,9 @@ func TestComponentFailures(t *testing.T) {
 		{"list", "NewRemote", 1, nil, nil, unexpected},
 		{"list", "DiscoveryRequest", 1, nil, errInjected, ""},
 		{"list", "DiscoveryRequest", 1, git.Request{URL: "http://[::1"}, nil, "missing ']' in host"},
+		{"list", "PushDiscovery", 1, nil, errInjected, ""},
+		{"list", "PushList", 1, nil, errInjected, ""},
+		{"list", "PushList", 1, nil, nil, unexpected},
 		{"list", "AcceptDiscovery", 1, nil, errInjected, ""},
 		{"list", "AcceptDiscovery", 1, nil, nil, unexpected},
 		{"list", "ListRequest", 1, nil, errInjected, ""},

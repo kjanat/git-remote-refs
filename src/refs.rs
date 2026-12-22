@@ -7,7 +7,7 @@ use crate::Request;
 use crate::Response;
 use crate::http::RESULT;
 use crate::http::{self};
-use crate::pkt::Reader;
+use crate::pkt::Stream;
 use crate::pkt::Writer;
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -139,17 +139,31 @@ fn oid(format: ObjectFormat, hex: &[u8]) -> Result<ObjectId, Error> {
     ObjectId::parse_hex(format, hex).ok_or(Error::Protocol("invalid object ID"))
 }
 
-pub(crate) fn parse_v0(reader: &mut Reader) -> Result<RefList, Error> {
-    let mut list = RefList::new(ObjectFormat::Sha1);
-    let mut symrefs = BTreeMap::new();
-    let mut first = true;
-    while let Some(line) = reader.line()? {
+pub(crate) struct Legacy {
+    list: RefList,
+    symrefs: BTreeMap<String, String>,
+    first: bool,
+}
+impl Legacy {
+    pub(crate) fn new() -> Self {
+        Self {
+            list: RefList::new(ObjectFormat::Sha1),
+            symrefs: BTreeMap::new(),
+            first: true,
+        }
+    }
+    pub(crate) fn record(&mut self, line: &[u8]) -> Result<(), Error> {
+        let Self {
+            list,
+            symrefs,
+            first,
+        } = self;
         let (record, capabilities) = match line.iter().position(|&byte| byte == 0) {
             Some(nul) => (&line[..nul], Some(&line[nul + 1..])),
             None => (line, None),
         };
         if let Some(capabilities) = capabilities {
-            if !first {
+            if !*first {
                 return Err(Error::Protocol("unexpected capability list"));
             }
             let mut format_seen = false;
@@ -174,7 +188,7 @@ pub(crate) fn parse_v0(reader: &mut Reader) -> Result<RefList, Error> {
                 }
             }
         }
-        first = false;
+        *first = false;
         let (hex, name) = record
             .split_at_checked(list.format.hex_len())
             .ok_or(Error::Protocol("short ref record"))?;
@@ -188,7 +202,7 @@ pub(crate) fn parse_v0(reader: &mut Reader) -> Result<RefList, Error> {
                     "capabilities^{} must use the null object ID",
                 ));
             }
-            continue;
+            return Ok(());
         }
         let name = utf8(name)?;
         if name.is_empty() {
@@ -218,22 +232,28 @@ pub(crate) fn parse_v0(reader: &mut Reader) -> Result<RefList, Error> {
                 );
             }
         }
+
+        Ok(())
     }
-    if !reader.is_empty() {
-        return Err(Error::Protocol("unexpected data after flush"));
-    }
-    if first {
-        return Err(Error::Protocol("empty ref advertisement"));
-    }
-    for (name, target) in symrefs {
-        match list.refs.get_mut(&name) {
-            Some(entry) => entry.symref_target = Some(target),
-            None => {
-                list.unborn.insert(name, target);
+    pub(crate) fn finish(self) -> Result<RefList, Error> {
+        let Self {
+            mut list,
+            symrefs,
+            first,
+        } = self;
+        if first {
+            return Err(Error::Protocol("empty ref advertisement"));
+        }
+        for (name, target) in symrefs {
+            match list.refs.get_mut(&name) {
+                Some(entry) => entry.symref_target = Some(target),
+                None => {
+                    list.unborn.insert(name, target);
+                }
             }
         }
+        Ok(list)
     }
-    Ok(list)
 }
 
 impl Remote {
@@ -271,10 +291,49 @@ pub fn parse_ls_refs(
     response: &Response,
     prefixes: &[&str],
 ) -> Result<RefList, Error> {
-    let format = capabilities.object_format();
-    let mut reader = Reader::new(http::body(response, RESULT)?);
-    let mut list = RefList::new(format);
-    while let Some(line) = reader.line()? {
+    RefListDecoder::new(capabilities).finish(response, prefixes)
+}
+
+/// Incremental v2 ls-refs response. All records are validated before filtering.
+pub struct RefListDecoder {
+    stream: Stream,
+    list: Result<RefList, Error>,
+}
+impl RefListDecoder {
+    pub fn new(capabilities: &Capabilities) -> Self {
+        Self {
+            stream: Stream::default(),
+            list: Ok(RefList::new(capabilities.object_format())),
+        }
+    }
+    /// Feed an HTTP body chunk. Parsing errors are retained until finish.
+    pub fn push(&mut self, chunk: &[u8]) {
+        let Ok(list) = &mut self.list else { return };
+        if let Err(err) = self
+            .stream
+            .push(chunk, "unexpected data after flush", |packet| {
+                let Some(line) = packet.line()? else {
+                    return Ok(true);
+                };
+                list.record(line)?;
+                Ok(false)
+            })
+        {
+            self.list = Err(err)
+        }
+    }
+    /// Validate HTTP metadata, optional final bytes and the complete listing at EOF.
+    pub fn finish(mut self, response: &Response, prefixes: &[&str]) -> Result<RefList, Error> {
+        self.push(http::body(response, RESULT)?);
+        let list = self.list?;
+        self.stream.finish()?;
+        list.restrict(prefixes)
+    }
+}
+
+impl RefList {
+    fn record(&mut self, line: &[u8]) -> Result<(), Error> {
+        let format = self.format;
         let mut fields = line.split(|&byte| byte == b' ');
         let (Some(first), Some(name)) = (fields.next(), fields.next()) else {
             return Err(Error::Protocol("short ref record"));
@@ -283,7 +342,7 @@ pub fn parse_ls_refs(
             return Err(Error::Protocol("empty ref name"));
         }
         let name = utf8(name)?;
-        if list.refs.contains_key(&name) || list.unborn.contains_key(&name) {
+        if self.refs.contains_key(&name) || self.unborn.contains_key(&name) {
             return Err(Error::Protocol("duplicate ref name"));
         }
         let mut peeled = None;
@@ -304,9 +363,9 @@ pub fn parse_ls_refs(
         if first == b"unborn" {
             let target =
                 symref_target.ok_or(Error::Protocol("unborn ref without symref target"))?;
-            list.unborn.insert(name, target);
+            self.unborn.insert(name, target);
         } else {
-            list.refs.insert(
+            self.refs.insert(
                 name,
                 Ref {
                     oid: oid(format, first)?,
@@ -315,11 +374,9 @@ pub fn parse_ls_refs(
                 },
             );
         }
+
+        Ok(())
     }
-    if !reader.is_empty() {
-        return Err(Error::Protocol("unexpected data after flush"));
-    }
-    list.restrict(prefixes)
 }
 
 #[cfg(test)]
@@ -336,7 +393,7 @@ mod tests {
     fn v0(lines: &[&[u8]]) -> Result<RefList, Error> {
         let mut input: Vec<u8> = lines.iter().flat_map(|line| pkt(line)).collect();
         input.extend_from_slice(b"0000");
-        parse_v0(&mut Reader::new(&input))
+        crate::parse_advertisement(&input)
     }
 
     fn v2_response(body: &[u8], prefixes: &[&str]) -> Result<RefList, Error> {
@@ -534,7 +591,7 @@ mod tests {
         );
         let mut trailing = pkt(format!("{A} HEAD\n").as_bytes());
         trailing.extend_from_slice(b"00000000");
-        assert!(parse_v0(&mut Reader::new(&trailing)).is_err());
+        assert!(crate::parse_advertisement(&trailing).is_err());
     }
 
     #[test]

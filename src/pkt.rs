@@ -41,10 +41,6 @@ impl<'a> Reader<'a> {
         self.input.is_empty()
     }
 
-    pub(crate) fn peek(&self) -> Result<Packet<'a>, Error> {
-        Reader { input: self.input }.read()
-    }
-
     pub(crate) fn read(&mut self) -> Result<Packet<'a>, Error> {
         let size = packet_size(self.input)?;
         let (packet, consumed) = match size {
@@ -63,12 +59,72 @@ impl<'a> Reader<'a> {
         self.input = &self.input[consumed..];
         Ok(packet)
     }
+}
 
-    pub(crate) fn line(&mut self) -> Result<Option<&'a [u8]>, Error> {
-        match self.read()? {
-            Packet::Data(data) => Ok(Some(text(data))),
-            Packet::Flush => Ok(None),
-            Packet::Delim | Packet::ResponseEnd => Err(Error::Protocol("unexpected packet")),
+// Assemble only the current pkt-line. The callback reports the final flush,
+// which is distinct from the service announcement's separator.
+#[derive(Default)]
+pub(crate) struct Stream {
+    partial: Vec<u8>,
+    done: bool,
+}
+
+impl Stream {
+    pub(crate) fn push(
+        &mut self,
+        mut input: &[u8],
+        trailing: &'static str,
+        mut accept: impl FnMut(Packet<'_>) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
+        while !input.is_empty() {
+            if self.done {
+                return Err(Error::Protocol(trailing));
+            }
+            if self.partial.is_empty() && input.len() >= 4 {
+                let size = packet_size(input)?.max(4);
+                if input.len() >= size {
+                    self.done = accept(Reader::new(&input[..size]).read()?)?;
+                    input = &input[size..];
+                    continue;
+                }
+            }
+            if self.partial.len() < 4 {
+                let take = input.len().min(4 - self.partial.len());
+                self.partial.extend_from_slice(&input[..take]);
+                input = &input[take..];
+                if self.partial.len() < 4 {
+                    break;
+                }
+            }
+            let size = packet_size(&self.partial)?.max(4);
+            let take = input.len().min(size - self.partial.len());
+            self.partial.extend_from_slice(&input[..take]);
+            input = &input[take..];
+            if self.partial.len() < size {
+                break;
+            }
+            self.done = accept(Reader::new(&self.partial).read()?)?;
+            self.partial.clear();
+        }
+        Ok(())
+    }
+    pub(crate) fn finish(self) -> Result<(), Error> {
+        if self.done {
+            Ok(())
+        } else if self.partial.len() < 4 {
+            Err(Error::Protocol("truncated packet header"))
+        } else {
+            Err(Error::Protocol("truncated packet"))
+        }
+    }
+}
+
+impl Packet<'_> {
+    pub(crate) fn line(&self) -> Result<Option<&[u8]>, Error> {
+        match self {
+            Self::Data(data) => Ok(Some(text(data))),
+            Self::Flush => Ok(None),
+            _ => Err(Error::Protocol("unexpected packet")),
         }
     }
 }
@@ -116,8 +172,8 @@ mod tests {
         assert_eq!(reader.read(), Ok(Packet::Flush));
         assert_eq!(reader.read(), Ok(Packet::Delim));
         assert_eq!(reader.read(), Ok(Packet::ResponseEnd));
-        assert_eq!(reader.peek(), Ok(Packet::Data(b"done\n")));
-        assert_eq!(reader.line(), Ok(Some(&b"done"[..])));
+
+        assert_eq!(reader.read().unwrap().line(), Ok(Some(&b"done"[..])));
         assert_eq!(reader.read(), Ok(Packet::Data(b"")));
         assert!(reader.is_empty());
     }
@@ -127,7 +183,7 @@ mod tests {
         for input in [&b"00"[..], b"0003", b"zzzz", b"0008abc", b"fff1"] {
             assert!(Reader::new(input).read().is_err(), "{input:?}");
         }
-        assert!(Reader::new(b"0001").line().is_err());
+        assert!(Reader::new(b"0001").read().unwrap().line().is_err());
     }
 
     #[test]
