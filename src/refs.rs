@@ -10,6 +10,7 @@ use crate::http::{self};
 use crate::pkt::Stream;
 use crate::pkt::Writer;
 use alloc::collections::BTreeMap;
+use alloc::collections::btree_map::Entry;
 use alloc::format;
 use alloc::string::String;
 use alloc::string::ToString;
@@ -342,7 +343,10 @@ impl RefList {
             return Err(Error::Protocol("empty ref name"));
         }
         let name = utf8(name)?;
-        if self.refs.contains_key(&name) || self.unborn.contains_key(&name) {
+        let Entry::Vacant(slot) = self.refs.entry(name) else {
+            return Err(Error::Protocol("duplicate ref name"));
+        };
+        if self.unborn.contains_key(slot.key()) {
             return Err(Error::Protocol("duplicate ref name"));
         }
         let mut peeled = None;
@@ -363,16 +367,13 @@ impl RefList {
         if first == b"unborn" {
             let target =
                 symref_target.ok_or(Error::Protocol("unborn ref without symref target"))?;
-            self.unborn.insert(name, target);
+            self.unborn.insert(slot.into_key(), target);
         } else {
-            self.refs.insert(
-                name,
-                Ref {
-                    oid: oid(format, first)?,
-                    peeled,
-                    symref_target,
-                },
-            );
+            slot.insert(Ref {
+                oid: oid(format, first)?,
+                peeled,
+                symref_target,
+            });
         }
 
         Ok(())
