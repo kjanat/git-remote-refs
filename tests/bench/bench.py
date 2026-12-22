@@ -7,7 +7,7 @@ import subprocess as sp
 import sys
 import tempfile
 
-from build import BROWSERS, HERE, OUT, build, revision, run, tools
+from build import BROWSERS, HERE, OUT, build, revisions, run, tools
 from http_fixture import serve
 from measure import timed, trial
 from report import summarize
@@ -105,25 +105,21 @@ def browsers(url, record):
 def main():
     if sys.platform != "linux" or os.uname().machine != "x86_64":
         sys.exit(
-            "This harness needs Linux x86-64 for /proc, CPU affinity and the pinned runtimes."
+            "This harness needs Linux x86-64 for /proc, CPU affinity and the workerd binary."
         )
-    shas = {
-        "base": revision(
-            os.getenv("BENCH_BASE", "947e379d142785741a8b4d28281b4275f4ad936b")
-        ),
-        "head": revision(os.getenv("BENCH_HEAD", "HEAD")),
-    }
+    shas = revisions()
     out = OUT / "smoke" if SMOKE else OUT
     out.mkdir(parents=True, exist_ok=True)
     cpus = sorted(os.sched_getaffinity(0))
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
         os.chdir(tmp)
         os.environ.pop("CARGO_TARGET_DIR", None)
-        tools()
+        versions = tools()
+        (out / "versions.json").write_text(json.dumps(versions, indent=2) + "\n")
         for rev, sha in shas.items():
             build(rev, sha)
         run(sys.executable, HERE / "fixtures.py")
-        server, port = serve()
+        server, port = serve(versions["workerd"].split()[-1])
         try:
             os.sched_setaffinity(0, [cpus[-1]])
             url = f"http://127.0.0.1:{server.server_port}"

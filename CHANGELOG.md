@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Add `mise run bench` to compare latency and peak memory across Rust, both Go clients, JavaScript runtimes, browsers, Cloudflare Workers and the DreamCLI binary.
+- Add `mise run bench` to compare latency and peak memory across Rust, both Go clients, JavaScript runtimes, browsers, Cloudflare Workers and the DreamCLI binary. The harness records the tool versions used for each run.
 - Stream discovery and ref listings in JavaScript and both Go clients. Rust exposes `DiscoveryDecoder` and `RefListDecoder`. All clients validate the complete response before returning refs.
 - The Go component host requires matching `push-discovery` and `push-list` exports. Existing hosts can still pass complete responses.
 

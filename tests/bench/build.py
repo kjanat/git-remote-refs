@@ -1,5 +1,6 @@
 """Build both revisions without changing the checkout or including uncommitted edits."""
 
+import json
 import os
 import shutil
 import subprocess as sp
@@ -23,13 +24,28 @@ def revision(ref):
     ).strip()
 
 
+def revisions():
+    head = revision(os.getenv("BENCH_HEAD", "HEAD"))
+    if base := os.getenv("BENCH_BASE"):
+        return {"base": revision(base), "head": head}
+
+    # Compare branch changes even when the upstream branch has advanced.
+    upstream = "refs/remotes/origin/master"
+    if not sp.run(
+        ["git", "show-ref", "--verify", "--quiet", upstream], cwd=ROOT, check=False
+    ).returncode:
+        fork = sp.check_output(
+            ["git", "merge-base", upstream, head], cwd=ROOT, text=True
+        ).strip()
+        if fork != head:
+            return {"base": fork, "head": head}
+    return {"base": revision(head + "^"), "head": head}
+
+
 def tools():
     packages = [
-        "node-linux-x64@26.15.1",
-        "@oven/bun-linux-x64@1.5.0",
-        "@deno/linux-x64-glibc@2.9.9",
-        "@cloudflare/workerd-linux-64@1.20261217.1",
-        "playwright-core@" + os.getenv("BENCH_PLAYWRIGHT", "1.66.1"),
+        "@cloudflare/workerd-linux-64@" + os.getenv("BENCH_WORKERD", "latest"),
+        "playwright-core@" + os.getenv("BENCH_PLAYWRIGHT", "latest"),
     ]
     run(
         "npm",
@@ -42,15 +58,9 @@ def tools():
         *packages,
     )
     modules = Path("node_modules").resolve()
-    bins = [
-        "node-linux-x64/bin",
-        "@oven/bun-linux-x64/bin",
-        "@deno/linux-x64-glibc",
-        "@cloudflare/workerd-linux-64/bin",
-    ]
-    os.environ["PATH"] = os.pathsep.join(
-        [str(modules / d) for d in bins] + [os.environ["PATH"]]
-    )
+    worker = modules / "@cloudflare/workerd-linux-64"
+    os.environ["PATH"] = str(worker / "bin") + os.pathsep + os.environ["PATH"]
+    versions = {}
     for name in (
         "node",
         "bun",
@@ -61,7 +71,12 @@ def tools():
         "git",
         "wasm-bindgen",
     ):
-        run(name, "version" if name == "go" else "--version")
+        flag = "version" if name == "go" else "--version"
+        versions[name] = sp.check_output([name, flag], text=True).splitlines()[0]
+    for package in (worker, modules / "playwright-core"):
+        manifest = json.loads((package / "package.json").read_text())
+        versions[manifest["name"]] = manifest["version"]
+    print(versions, flush=True)
     install = [b for b in BROWSERS if not os.getenv("BENCH_" + b.upper())]
     if install:
         run(
@@ -72,6 +87,7 @@ def tools():
             *install,
         )
     shutil.copy(HERE / "browser.mjs", ".")
+    return versions
 
 
 def build(label, sha):

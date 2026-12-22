@@ -1,16 +1,16 @@
 # Cross-runtime benchmarks
 
-Run `mise run bench` from a full checkout on Linux x86-64. The task compares the pre-streaming revision `947e379` with the committed `HEAD`. It builds both Git snapshots under `target/bench` and leaves your working tree alone. Use trusted revisions because the task runs code from each one.
+Run `mise run bench` from a full checkout on Linux x86-64. The task compares committed `HEAD` with its merge base with the local `origin/master` ref. When that ref is missing or already contains the selected head, the comparison starts at the head's first parent. It builds both Git snapshots under `target/bench` and leaves your working tree alone. Use trusted revisions because the task runs code from each one.
 
-Install the repository toolchain, Git, tar, Python 3.10+ and the [Playwright Linux dependencies](https://playwright.dev/docs/browsers#install-system-dependencies). The task downloads pinned Node 26.15.1, Bun 1.5.0, Deno 2.9.9, workerd 2026-12-17 and Playwright 1.66.1 with its three browser engines. Each revision supplies its npm lockfile, Rust sources and checked-in Go Wasm component. Allow several GB of temporary space and time for hundreds of browser launches. Only loopback HTTP is used during measurement.
+Install the repository toolchain, Git, tar, Python 3.10+ and the [Playwright Linux dependencies](https://playwright.dev/docs/browsers#install-system-dependencies). Node, Bun and Deno come from the active mise environment. The task resolves the latest npm releases of Playwright and workerd once for both snapshots. It installs the matching browser engines and uses workerd’s release date as the Worker compatibility date. Each revision supplies its npm lockfile, Rust sources and checked-in Go Wasm component. Allow several GB of temporary space and time for hundreds of browser launches. Only loopback HTTP is used during measurement.
 
 ## Reproducing a run
 
 - `BENCH_SMOKE=1 mise run bench` runs one pair per case to check setup and output validation. It writes to `target/bench/smoke/`.
-- `BENCH_HEAD=c1c6fb5 mise run bench` selects the exact implementation measured in PR #133. Override `BENCH_BASE` to compare another compatible revision. Both revisions must support streaming fetch and batch lookups.
-- To use the original browser controls, set `BENCH_PLAYWRIGHT=1.65.1` and `BENCH_CHROMIUM` to the path of Chromium 156. The older Playwright build supplies Firefox 159 and WebKit 2388. The task also accepts `BENCH_FIREFOX` and `BENCH_WEBKIT` paths for Playwright-compatible builds.
+- Set `BENCH_BASE` and `BENCH_HEAD` to compare specific Git revisions. Both need streaming fetch and batch lookups. The head also needs incremental listings for the Wasm input comparison.
+- To repeat a historical run, select the recorded Node, Bun and Deno versions in mise. Set `BENCH_PLAYWRIGHT` and `BENCH_WORKERD` to the recorded npm versions of `playwright-core` and `@cloudflare/workerd-linux-64`. Set `BENCH_CHROMIUM`, `BENCH_FIREFOX` or `BENCH_WEBKIT` to an executable path to use a specific Playwright-compatible browser.
 
-Read `target/bench/summary.md` for medians and `target/bench/samples.jsonl` for individual measurements, revision IDs and browser versions. Save these files before rerunning. Times are milliseconds. RSS and Wasm linear memory are MiB. Go allocation counts and bytes are per operation. The `wasm-input` row compares whole-response and 64 KiB input on the head build.
+Read `target/bench/summary.md` for medians, `target/bench/versions.json` for the resolved tools and `target/bench/samples.jsonl` for individual measurements, revision IDs and browser versions. Save these files before rerunning. Times are milliseconds. RSS and Wasm linear memory are MiB. Go allocation counts and bytes are per operation. The `wasm-input` row compares whole-response and 64 KiB input on the head build.
 
 ## Workloads
 

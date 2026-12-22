@@ -48,7 +48,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send(self.server.data[kind], "application/x-git-upload-pack-result")
 
 
-def serve():
+def serve(compatibility_date):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -60,6 +60,7 @@ def serve():
             text = (
                 (HERE / filename)
                 .read_text()
+                .replace("COMPATIBILITY_DATE", compatibility_date)
                 .replace("HTTP_PORT", str(server.server_port))
                 .replace("WORKER_PORT", str(port))
                 .replace("TREE_IDS", json.dumps(Path("ids").read_text().split()))
