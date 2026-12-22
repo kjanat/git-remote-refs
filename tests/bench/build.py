@@ -157,5 +157,14 @@ def build(label, sha):
             HERE / f"testdata/{variant}.go",
             cwd=path,
         )
-    shutil.copy(ROOT / "stream_benchmark_test.go", path)
-    run("go", "test", "-c", "-o", "alloc.test", ".", cwd=path)
+    run(
+        "go",
+        "test",
+        "-c",
+        "-o",
+        "alloc.test",
+        HERE / "testdata/main.go",
+        HERE / "testdata/native.go",
+        HERE / "testdata/alloc_test.go",
+        cwd=path,
+    )

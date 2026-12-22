@@ -26,7 +26,6 @@ def matrix(url, port, record):
         "rust",
         "go",
         "component",
-        "node-file",
         "node",
         "bun",
         "deno",
@@ -52,8 +51,8 @@ def matrix(url, port, record):
                     record(target, kind, i, rev, **metrics)
     for i in range(1 if SMOKE else 3):
         for mode in ("buffer", "stream"):
-            out, _, rss = timed(["node", "head/memory.mjs", mode])
-            record("wasm-input", "refs", i, mode, linear=float(out.split()[1]), rss=rss)
+            out, _, rss = timed(["node", "head/memory.mjs", mode, url + "/refs"])
+            record("wasm-input", "refs", i, mode, linear=float(out), rss=rss)
 
 
 def browsers(url, record):
@@ -119,10 +118,8 @@ def main():
         for rev, sha in shas.items():
             build(rev, sha)
         run(sys.executable, HERE / "fixtures.py")
-        server, port = serve(versions["workerd"].split()[-1])
-        try:
+        with serve(versions["workerd"].split()[-1]) as (url, port):
             os.sched_setaffinity(0, [cpus[-1]])
-            url = f"http://127.0.0.1:{server.server_port}"
             with (out / "samples.jsonl").open("w") as log:
 
                 def record(target, kind, i, rev, **metrics):
@@ -143,10 +140,7 @@ def main():
 
                 matrix(url, port, record)
                 browsers(url, record)
-        finally:
-            server.shutdown()
-            server.server_close()
-            os.chdir(OUT)
+        os.chdir(OUT)
     summarize(out)
 
 

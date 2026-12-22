@@ -1,19 +1,25 @@
 import fs from 'node:fs';
 import init, { Remote } from './ts/wasm/git_remote_refs_wasm.js';
+
 const wasm = await init({
 	module_or_path: fs.readFileSync(new URL('./ts/wasm/git_remote_refs_wasm_bg.wasm', import.meta.url)),
 });
-const r = new Remote('https://example.com/repo');
-r.acceptDiscovery(
-	200,
-	'application/x-git-upload-pack-advertisement',
-	Buffer.from('000eversion 2\n000cls-refs\n0000'),
+const remote = new Remote(process.argv[3]);
+const discovery = remote.discoveryRequest();
+const ad = await fetch(discovery.url, discovery);
+remote.acceptDiscovery(ad.status, ad.headers.get('content-type'), new Uint8Array(await ad.arrayBuffer()));
+const request = remote.listRequest(['refs/tags/v1', 'refs/tags/v2']);
+const response = await fetch(request.url, request);
+const streaming = process.argv[2] === 'stream';
+if (streaming) {
+	for await (const bytes of response.body) {
+		for (let i = 0; i < bytes.length; i += 65536) remote.pushList(bytes.subarray(i, i + 65536));
+	}
+}
+remote.acceptList(
+	response.status,
+	response.headers.get('content-type'),
+	streaming ? new Uint8Array() : new Uint8Array(await response.arrayBuffer()),
 );
-r.listRequest(['refs/tags/v1', 'refs/tags/v2']);
-const type = 'application/x-git-upload-pack-result';
-if (process.argv[2] === 'stream') {
-	for await (const bytes of fs.createReadStream('refs', { highWaterMark: 65536 })) r.pushList(bytes);
-	r.acceptList(200, type, new Uint8Array());
-} else r.acceptList(200, type, fs.readFileSync('refs'));
-if (r.refs().refs.size !== 22222) throw new Error('wrong count');
-console.log(process.argv[2], wasm.memory.buffer.byteLength / 1048576, process.resourceUsage().maxRSS / 1024);
+if (remote.refs().refs.size !== 22222) throw Error('wrong count');
+console.log(wasm.memory.buffer.byteLength / 1048576);

@@ -1,9 +1,45 @@
 use git_remote_refs::*;
 use std::io::Read;
+use std::io::Write;
+use std::process::Command;
+use std::process::Stdio;
 
-fn feed(name: &str, mut push: impl FnMut(&[u8])) {
+// The Rust core is transport-independent. Pass its exact request to curl.
+fn exchange(request: Request, mut push: impl FnMut(&[u8])) {
+    let mut curl = Command::new("curl");
+    curl.args([
+        "--disable",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--noproxy",
+        "*",
+        "--max-time",
+        "60",
+        "--request",
+        request.method.as_str(),
+        &request.url,
+    ]);
+    for (name, value) in request.headers {
+        curl.args(["--header", &format!("{name}: {value}")]);
+    }
+    if !request.body.is_empty() {
+        curl.args(["--data-binary", "@-"]);
+    }
+    let mut child = curl
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&request.body)
+        .unwrap();
+    let mut file = child.stdout.take().unwrap();
     let mut buf = vec![0; 65_536];
-    let mut file = std::fs::File::open(name).unwrap();
+
     loop {
         let n = file.read(&mut buf).unwrap();
         if n == 0 {
@@ -11,6 +47,14 @@ fn feed(name: &str, mut push: impl FnMut(&[u8])) {
         }
         push(&buf[..n]);
     }
+    assert!(child.wait().unwrap().success());
+}
+
+#[cfg(not(stream))]
+fn buffered(request: Request) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    exchange(request, |chunk| bytes.extend_from_slice(chunk));
+    bytes
 }
 
 fn main() {
@@ -21,10 +65,9 @@ fn main() {
         .map(|s| s.parse().unwrap())
         .collect();
     let prefixes = ["refs/tags/v1", "refs/tags/v2"];
+    let r = Remote::new(&std::env::args().nth(2).unwrap()).unwrap();
     let start = std::time::Instant::now();
-    let r = Remote::new("https://example.com/action").unwrap();
-    std::hint::black_box(r.discovery_request());
-    let ad = if kind == "legacy" { "refs" } else { "v2" };
+    let ad = r.discovery_request();
     let advertisement = Response {
         status: 200,
         content_type: Some("application/x-git-upload-pack-advertisement"),
@@ -37,14 +80,14 @@ fn main() {
     };
     #[cfg(not(stream))]
     let discovery = parse_discovery(&Response {
-        body: &std::fs::read(ad).unwrap(),
+        body: &buffered(ad),
         ..advertisement
     })
     .unwrap();
     #[cfg(stream)]
     let discovery = {
         let mut d = DiscoveryDecoder::default();
-        feed(ad, |b| d.push(b));
+        exchange(ad, |b| d.push(b));
         d.finish(&advertisement).unwrap()
     };
     match discovery {
@@ -57,25 +100,24 @@ fn main() {
             );
         }
         Discovery::V2(c) if kind == "trees" => {
-            std::hint::black_box(r.fetch_request(&c, &ids).unwrap());
+            let request = r.fetch_request(&c, &ids).unwrap();
             let mut d =
                 FetchDecoder::new(&c, 200, reply.content_type, &ids, Limits::default()).unwrap();
-            feed("trees", |b| d.push(b).unwrap());
+            exchange(request, |b| d.push(b).unwrap());
             let objects = d.finish().unwrap();
-            assert_eq!(objects.len(), 8);
+
             assert!(
-                objects
-                    .values()
-                    .all(|obj| matches!(obj, Object::Tree(t) if t.len() == 10_000))
+                ids.iter()
+                    .all(|id| matches!(&objects[id], Object::Tree(t) if t.len() == 10_000))
             );
         }
         Discovery::V2(c) => {
-            std::hint::black_box(r.ls_refs_request(&c, &prefixes).unwrap());
+            let request = r.ls_refs_request(&c, &prefixes).unwrap();
             #[cfg(not(stream))]
             let list = parse_ls_refs(
                 &c,
                 &Response {
-                    body: &std::fs::read("refs").unwrap(),
+                    body: &buffered(request),
                     ..reply
                 },
                 &prefixes,
@@ -84,7 +126,7 @@ fn main() {
             #[cfg(stream)]
             let list = {
                 let mut d = RefListDecoder::new(&c);
-                feed("refs", |b| d.push(b));
+                exchange(request, |b| d.push(b));
                 d.finish(&reply, &prefixes).unwrap()
             };
             assert_eq!(std::hint::black_box(list).refs.len(), 22_222);

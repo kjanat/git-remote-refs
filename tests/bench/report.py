@@ -28,7 +28,7 @@ def summarize(out):
     lines = [
         f"Base {row['base']} → head {row['head']}",
         "",
-        "RSS and linear memory are MiB. Wasm input compares buffer → stream on head.",
+        "Live Git HTTP. RSS and linear memory are MiB. Wasm input compares buffer → stream on head.",
         "",
         "| Target | Workload | Pairs | Metric | Base → head | Paired change (ms only) |",
         "| --- | --- | ---: | --- | ---: | --- |",

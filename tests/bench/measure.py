@@ -61,13 +61,13 @@ def browser_rss(driver, existing):
     return total
 
 
-def timed(cmd, browser=False, cwd=None):
+def timed(cmd, browser=False):
     # Ignore processes already alive before the driver started. Scanning every
     # stat file can take longer than a browser run on a busy machine.
     if browser:
         existing = set(os.listdir("/proc"))
     start = time.perf_counter()
-    with sp.Popen(cmd, stdout=sp.PIPE, cwd=cwd) as proc:
+    with sp.Popen(cmd, stdout=sp.PIPE) as proc:
         if browser:
             peak = 0
             while proc.poll() is None:
@@ -124,13 +124,13 @@ def trial(target, rev, kind, url, port):
         name = "ListManyRefs" if kind == "refs" else "GetLargeTrees"
         out, _, rss = timed(
             [
-                "./alloc.test",
+                rev + "/alloc.test",
+                "-repo=" + url + "/" + kind,
                 "-test.run=^$",
                 "-test.bench=^Benchmark" + name + "$",
                 "-test.benchtime=10x",
                 "-test.benchmem",
             ],
-            cwd=rev,
         )
         parts = next(
             x for x in out.splitlines() if x.startswith("Benchmark" + name)
@@ -142,10 +142,9 @@ def trial(target, rev, kind, url, port):
             "allocs": int(parts[parts.index("allocs/op") - 1]),
         }
     commands = {
-        "rust": [rev + "/target/release/examples/perf", kind],
-        "go": [rev + "/native", kind],
-        "component": [rev + "/component", kind],
-        "node-file": ["node", rev + "/runtime.mjs", kind, "file"],
+        "rust": [rev + "/target/release/examples/perf", kind, url + "/" + kind],
+        "go": [rev + "/native", kind, url + "/" + kind],
+        "component": [rev + "/component", kind, url + "/" + kind],
         "node": ["node", rev + "/runtime.mjs", kind],
         "bun": ["bun", rev + "/runtime.mjs", kind],
         "deno": [
