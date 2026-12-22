@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-22
+
 - Add `mise run bench` to compare latency and peak memory across Rust, both Go clients, JavaScript runtimes, browsers, Cloudflare Workers and the DreamCLI binary. Every target queries a local repository through `git http-backend`. The harness records the tool versions used for each run.
 - Stream discovery and ref listings in JavaScript and both Go clients. Rust exposes `DiscoveryDecoder` and `RefListDecoder`. All clients validate the complete response before returning refs.
 - The Go component host requires matching `push-discovery` and `push-list` exports. Existing hosts can still pass complete responses.
@@ -105,7 +107,8 @@
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/kjanat/git-remote-refs/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/kjanat/git-remote-refs/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/kjanat/git-remote-refs/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/kjanat/git-remote-refs/compare/v0.6.1...v0.6.2
