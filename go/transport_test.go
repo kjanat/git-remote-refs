@@ -251,3 +251,10 @@ func TestBatchRetainedBytesAcrossPacks(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestListingFailure(t *testing.T) {
+	checkListingFailure(t, shared.runtime.NewClient, func(s *Session) bool {
+		_, err := s.remote.refs(s.ctx)
+		return err != nil
+	})
+}

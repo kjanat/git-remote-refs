@@ -75,7 +75,27 @@ impl State {
         let borrowed: Vec<&str> = prefixes.iter().map(String::as_str).collect();
         match self.discovery()? {
             Discovery::V0(list) => {
-                self.list = Some(list.clone().restrict(&borrowed)?);
+                // Keep the full advertisement for later queries, but only copy matches.
+                let mut selected = RefList {
+                    format: list.format,
+                    refs: Default::default(),
+                    unborn: Default::default(),
+                    prefixes: None,
+                }
+                .restrict(&borrowed)?;
+                selected.refs = list
+                    .refs
+                    .iter()
+                    .filter(|(name, _)| selected.covers(name))
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect();
+                selected.unborn = list
+                    .unborn
+                    .iter()
+                    .filter(|(name, _)| selected.covers(name))
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect();
+                self.list = Some(selected);
                 Ok(None)
             }
             Discovery::V2(capabilities) => {

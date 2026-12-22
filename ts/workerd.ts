@@ -1,5 +1,5 @@
 import { createClient } from './client.ts';
-import initWasm from './wasm/git_remote_refs_wasm.js';
+import { initialize } from './client.ts';
 import mod from './wasm/git_remote_refs_wasm_bg.wasm';
 
 export type {
@@ -35,7 +35,7 @@ export const {
 	getObject,
 	peel,
 } = createClient((input) =>
-	initWasm(
+	initialize(
 		input ?? { module_or_path: mod },
 	)
 );

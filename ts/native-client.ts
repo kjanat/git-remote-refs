@@ -1,12 +1,12 @@
 import type { InitArgument } from './client.ts';
 import { createClient } from './client.ts';
+import { initialize } from './client.ts';
 import { loadWasm } from './runtime-wasm-loader.ts';
-import initWasm from './wasm/git_remote_refs_wasm.js';
 
 let retryFromFile = false;
 
 async function loadNativeWasm(input: InitArgument) {
-	if (input !== undefined) return initWasm(input);
+	if (input !== undefined) return initialize(input);
 	if (retryFromFile) return loadWasm(undefined);
 	let module: WebAssembly.Module;
 	try {
@@ -17,7 +17,7 @@ async function loadNativeWasm(input: InitArgument) {
 		if (error instanceof SyntaxError) return loadWasm(undefined);
 		throw error;
 	}
-	return initWasm({ module_or_path: module });
+	return initialize({ module_or_path: module });
 }
 
 export const nativeClient = createClient(loadNativeWasm);

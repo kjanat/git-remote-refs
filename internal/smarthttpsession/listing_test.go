@@ -26,7 +26,7 @@ func TestListingPublishedOnlyAfterSuccessfulClose(t *testing.T) {
 			contentType = "application/x-git-upload-pack-result"
 			body = io.NopCloser(strings.NewReader("0000"))
 			if attempt == 1 {
-				body = failedClose{body, closeErr}
+				body = failedClose{strings.NewReader("003d" + strings.Repeat("a", 40) + " refs/heads/main\n0000"), closeErr}
 			}
 		}
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {contentType}}, Body: body, Request: r}, nil

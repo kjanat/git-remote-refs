@@ -1296,9 +1296,10 @@ test('streamed Wasm ref state remains private until completion', async () => {
 		assert.throws(() => remote.objectFormat());
 		remote.acceptDiscovery(200, type, new Uint8Array());
 		remote.listRequest([]);
-		remote.pushList(Buffer.from('0000'));
+		remote.pushList(Buffer.from('00'));
 		assert.throws(() => remote.refs());
 		remote.pushDiscovery(caps);
+		assert.throws(() => remote.pushList(Buffer.from('00')), { code: 'protocol' });
 		remote.acceptDiscovery(200, type, new Uint8Array());
 		assert.throws(() => remote.acceptList(200, result, new Uint8Array()), { code: 'protocol' });
 		remote.listRequest([]);

@@ -1,6 +1,5 @@
 import { bindRemote } from './host.ts';
 import type {
-	default as initWasm,
 	FetchDecoder,
 	Fetched,
 	GitObject,
@@ -11,7 +10,7 @@ import type {
 	RefList,
 	Resolution,
 } from './wasm/git_remote_refs_wasm.js';
-import { candidates, parseAdvertisement, Remote } from './wasm/git_remote_refs_wasm.js';
+import initWasm, { candidates, parseAdvertisement, Remote } from './wasm/git_remote_refs_wasm.js';
 
 export type {
 	Fetched,
@@ -205,6 +204,36 @@ async function followTags(exchange: Exchanges, input: readonly string[]): Promis
 		}
 	}
 	return chains.map(chain => ({ chain, target: chain.at(-1)! }));
+}
+
+// wasm-bindgen caches the first instance. Reject stale bytes before it does.
+export async function initialize(input: NonNullable<InitArgument>): Promise<InitOutput> {
+	let source = await (typeof input === 'object' && 'module_or_path' in input ? input.module_or_path : input);
+	if (typeof source === 'string' || source instanceof URL || source instanceof Request) {
+		source = await fetch(source);
+	}
+	let module: WebAssembly.Module;
+	if (source instanceof WebAssembly.Module) {
+		module = source;
+	} else if (source instanceof Response) {
+		module =
+			source.headers.get('Content-Type') === 'application/wasm' && typeof WebAssembly.compileStreaming === 'function'
+				? await WebAssembly.compileStreaming(source)
+				: await WebAssembly.compile(await source.arrayBuffer());
+	} else {
+		module = await WebAssembly.compile(source);
+	}
+	const functions = new Set(WebAssembly.Module.exports(module).filter(e => e.kind === 'function').map(e => e.name));
+	for (const name of [
+		'remote_pushDiscovery',
+		'remote_pushList',
+		'remote_beginFetch',
+		'fetchdecoder_push',
+		'fetchdecoder_finish',
+	]) {
+		if (!functions.has(name)) throw new Error('Incompatible git-remote-refs Wasm module, missing ' + name);
+	}
+	return initWasm({ module_or_path: module });
 }
 
 export function createClient(

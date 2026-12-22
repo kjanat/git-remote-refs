@@ -75,9 +75,17 @@ func TestStreamedDiscoveryAndListingFraming(t *testing.T) {
 		}
 	}
 	prefixes := []string{"refs/heads/main"}
-	got, err := parseRefs(ObjectFormatSHA1, stream(refs), prefixes)
+	attrs := string(packetLine([]byte(objectA+" refs/heads/main symref-target:refs/heads/next peeled:"+objectB+"\n"))) +
+		string(packetLine([]byte(objectB+" refs/heads/"+strings.Repeat("x", 100)+"\n"))) + "0000"
+	got, err := parseRefs(ObjectFormatSHA1, stream(attrs), prefixes)
 	if err != nil || len(got.Refs) != 1 || got.Refs[prefixes[0]].ID.String() != objectA {
 		t.Fatalf("listing=%v, %v", got, err)
+	}
+	ref := got.Refs[prefixes[0]]
+	symref, ok := ref.SymrefTarget.Get()
+	peeled, present := ref.Peeled.Get()
+	if !ok || symref != "refs/heads/next" || !present || peeled.String() != objectB {
+		t.Fatalf("attributes after buffer reuse: %+v", ref)
 	}
 	for _, bad := range []string{refs + "x", refs[:len(refs)-1], refs[:len(refs)-4] + "000cbad"} {
 		if _, err := parseRefs(ObjectFormatSHA1, stream(bad), prefixes); err == nil {
