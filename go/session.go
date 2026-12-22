@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 )
@@ -150,39 +149,35 @@ func (s *Session) ResolveObject(name string) (*ResolvedObject, error) {
 	return resolved, nil
 }
 
-func (s *Session) exchange(request protocolRequest) (protocolResponse, error) {
+func (s *Session) send(request protocolRequest) (*http.Response, error) {
 	var body io.Reader
 	if len(request.body) > 0 {
 		body = bytes.NewReader(request.body)
 	}
 	req, err := http.NewRequestWithContext(s.ctx, request.method, request.url, body)
 	if err != nil {
-		return protocolResponse{}, err
+		return nil, err
 	}
 	for _, header := range request.headers {
 		req.Header.Set(header.name, header.value)
 	}
-	resp, err := s.http.Do(req)
+	return s.http.Do(req)
+}
+
+func responseMetadata(resp *http.Response) protocolResponse {
+	return protocolResponse{status: uint16(resp.StatusCode), contentType: resp.Header.Get("Content-Type")}
+}
+
+func (s *Session) exchange(request protocolRequest) (protocolResponse, error) {
+	resp, err := s.send(request)
 	if err != nil {
 		return protocolResponse{}, err
 	}
-	response := protocolResponse{status: uint16(resp.StatusCode)}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		_ = resp.Body.Close()
-		return response, nil
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, s.maxResponseBytes+1))
-	closeErr := resp.Body.Close()
-	if int64(len(data)) > s.maxResponseBytes {
-		return protocolResponse{}, errors.Join(&Error{
-			Code:   CodeLimitExceeded,
-			Detail: fmt.Sprintf("HTTP response exceeds %d bytes", s.maxResponseBytes),
-		}, err, closeErr)
-	}
-	if err := errors.Join(err, closeErr); err != nil {
-		return protocolResponse{}, err
-	}
-	response.body = data
-	response.contentType = resp.Header.Get("Content-Type")
-	return response, nil
+	response := responseMetadata(resp)
+	err = consumeResponse(s.ctx, resp, s.maxResponseBytes, func(body io.Reader) error {
+		var readErr error
+		response.body, readErr = io.ReadAll(body)
+		return readErr
+	})
+	return response, err
 }

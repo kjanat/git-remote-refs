@@ -1212,3 +1212,42 @@ test('Wasm ordered wants reference the decoded map, including duplicate blobs', 
 		remote.free();
 	}
 });
+
+test('fetch stops reading on invalid pack headers and aborts', { timeout: 5000 }, async () => {
+	for (const abort of [false, true]) {
+		const controller = new AbortController();
+		let cancelled = false;
+		let posts = 0;
+		const operation = getObjects(repo('sha1'), [rev('sha1', 'main')], {
+			signal: controller.signal,
+			fetch(url, init) {
+				if (init.method !== 'POST') return fetch(url, init);
+				posts++;
+				return new Response(
+					new ReadableStream<Uint8Array>({
+						start(stream) {
+							stream.enqueue(
+								abort
+									? new Uint8Array()
+									: Buffer.from('000dpackfile\n0011\x01PACK\x00\x00\x00\x02\x00\x01\x86\xa1', 'latin1'),
+							);
+						},
+						pull() {
+							if (abort) controller.abort();
+						},
+						cancel() {
+							cancelled = true;
+						},
+					}),
+					{ headers: { 'content-type': 'application/x-git-upload-pack-result' } },
+				);
+			},
+		});
+		await assert.rejects(
+			operation,
+			abort ? { name: 'AbortError' } : { code: 'limit-exceeded', message: 'limit exceeded: object count' },
+		);
+		assert.equal(cancelled, true);
+		assert.equal(posts, 1);
+	}
+});

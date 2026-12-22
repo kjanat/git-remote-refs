@@ -19,6 +19,8 @@ export function bindRemote<Request, Reply extends unknown[], Refs, Fetched>(
 	remote: Remote<Request, Reply, Refs, Fetched>,
 	send: (request: Request) => Promise<Reply>,
 	transportFailure: Reply,
+	// Keep transport errors outside the missing-object recovery path.
+	prepareFetch?: (request: Request, wants: string[]) => Promise<() => Fetched>,
 ) {
 	async function exclusive<T>(work: () => Promise<T>): Promise<T> {
 		if (active.has(remote)) throw new Error('a remote exchange is still in flight');
@@ -58,9 +60,16 @@ export function bindRemote<Request, Reply extends unknown[], Refs, Fetched>(
 	function fetchPack<T>(oids: string[], incomplete: (error: unknown) => T) {
 		return exclusive(async () => {
 			const wants = [...oids];
-			const reply = await send(remote.fetchRequest(wants));
+			const request = remote.fetchRequest(wants);
+			let finish: () => Fetched;
+			if (prepareFetch) {
+				finish = await prepareFetch(request, wants);
+			} else {
+				const reply = await send(request);
+				finish = () => remote.acceptFetch(...reply, wants);
+			}
 			try {
-				return remote.acceptFetch(...reply, wants);
+				return finish();
 			} catch (error) {
 				if (wants.length > 1 && (error as { code?: string })?.code === 'missing-object') {
 					return incomplete(error);

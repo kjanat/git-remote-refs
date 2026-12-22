@@ -41,12 +41,12 @@ struct Pending {
     delta: Vec<u8>,
 }
 
-struct Budget<'a> {
-    limits: &'a Limits,
+struct Budget {
+    limits: Limits,
     used: usize,
 }
 
-impl Budget<'_> {
+impl Budget {
     fn reserve(&mut self, size: u64) -> Result<usize, Error> {
         let size = usize::try_from(size).map_err(|_| Error::LimitExceeded("object size"))?;
         if size > self.limits.max_object_size {
@@ -81,25 +81,6 @@ fn varint(input: &[u8], pos: &mut usize) -> Result<u64, Error> {
             return Ok(value);
         }
     }
-}
-
-fn inflate(
-    state: &mut DecompressorOxide,
-    input: &[u8],
-    pos: &mut usize,
-    size: usize,
-) -> Result<Vec<u8>, Error> {
-    let mut output = vec![0; size];
-    state.init();
-    let flags = inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER
-        | inflate_flags::TINFL_FLAG_COMPUTE_ADLER32
-        | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
-    let (status, consumed, written) = decompress(state, &input[*pos..], &mut output, 0, flags);
-    if status != TINFLStatus::Done || written != size {
-        return Err(Error::Protocol("invalid compressed object"));
-    }
-    *pos += consumed;
-    Ok(output)
 }
 
 fn apply_delta(base: &[u8], delta: &[u8], budget: &mut Budget) -> Result<Vec<u8>, Error> {
@@ -149,13 +130,10 @@ fn apply_delta(base: &[u8], delta: &[u8], budget: &mut Budget) -> Result<Vec<u8>
     Ok(output)
 }
 
-pub(crate) fn parse(
-    format: ObjectFormat,
-    pack: &[u8],
-    limits: &Limits,
-) -> Result<BTreeMap<ObjectId, (Kind, Vec<u8>)>, Error> {
-    let trailer_len = format.raw_len();
-    if pack.len() < 12 + trailer_len || &pack[..4] != b"PACK" {
+type Objects = BTreeMap<ObjectId, (Kind, Vec<u8>)>;
+
+fn pack_count(pack: &[u8], limits: &Limits) -> Result<u32, Error> {
+    if pack.len() < 12 || &pack[..4] != b"PACK" {
         return Err(Error::Protocol("invalid pack header"));
     }
     let version = u32::from_be_bytes([pack[4], pack[5], pack[6], pack[7]]);
@@ -166,101 +144,253 @@ pub(crate) fn parse(
     if count > limits.max_objects {
         return Err(Error::LimitExceeded("object count"));
     }
-    let (content, trailer) = pack.split_at(pack.len() - trailer_len);
-    let mut hasher = Hasher::new(format);
-    hasher.update(content);
-    if hasher.finish().as_bytes() != trailer {
-        return Err(Error::ChecksumMismatch);
+    Ok(count)
+}
+
+enum Entry {
+    Full(Kind),
+    Delta(Base),
+}
+
+// An entry header is at most ten size bytes followed by a raw ID or
+// offset. Retry only this bounded prefix when a packet splits the header.
+fn entry_header(
+    content: &[u8],
+    start: usize,
+    format: ObjectFormat,
+) -> Result<(Entry, u64, usize), Error> {
+    let trailer_len = format.raw_len();
+    let mut pos = 0;
+    let first = byte(content, &mut pos)?;
+    let mut size = u64::from(first & 15);
+    let mut shift = 4;
+    let mut next = first;
+    while next & 0x80 != 0 {
+        next = byte(content, &mut pos)?;
+        if shift > 57 {
+            return Err(Error::Protocol("size overflow"));
+        }
+        size |= u64::from(next & 0x7f) << shift;
+        shift += 7;
+    }
+    let code = (first >> 4) & 7;
+    let base = match code {
+        6 => {
+            let mut distance = u64::from(byte(content, &mut pos)? & 0x7f);
+            let mut current = content[pos - 1];
+            while current & 0x80 != 0 {
+                current = byte(content, &mut pos)?;
+                distance = distance
+                    .checked_add(1)
+                    .and_then(|d| d.checked_mul(128))
+                    .ok_or(Error::Protocol("invalid delta base offset"))?
+                    | u64::from(current & 0x7f);
+            }
+            let base = usize::try_from(distance)
+                .ok()
+                .and_then(|distance| start.checked_sub(distance))
+                .ok_or(Error::Protocol("invalid delta base offset"))?;
+            Entry::Delta(Base::Offset(base))
+        }
+        7 => {
+            let raw = content
+                .get(pos..pos + trailer_len)
+                .ok_or(Error::Protocol("truncated pack"))?;
+            let base = ObjectId::from_raw(format, raw).ok_or(Error::Protocol("truncated pack"))?;
+            pos += trailer_len;
+            Entry::Delta(Base::Id(base))
+        }
+        _ => Entry::Full(Kind::from_pack_type(code).ok_or(Error::Protocol("invalid object type"))?),
+    };
+    Ok((base, size, pos))
+}
+
+struct Inflating {
+    start: usize,
+    entry: Entry,
+    output: Vec<u8>,
+    written: usize,
+}
+
+pub(crate) struct Decoder {
+    format: ObjectFormat,
+    budget: Budget,
+    checksum: Option<Hasher>,
+    position: usize,
+    remaining: Option<u32>,
+    prefix: Vec<u8>,
+    inflater: Box<DecompressorOxide>,
+    current: Option<Inflating>,
+    ready: Vec<(usize, Kind, Vec<u8>)>,
+    waiting: BTreeMap<Base, Vec<Pending>>,
+}
+
+impl Decoder {
+    pub(crate) fn new(format: ObjectFormat, limits: Limits) -> Self {
+        Self {
+            format,
+            budget: Budget { limits, used: 0 },
+            checksum: Some(Hasher::new(format)),
+            position: 0,
+            remaining: None,
+            prefix: Vec::new(),
+            inflater: Box::default(),
+            current: None,
+            ready: Vec::new(),
+            waiting: BTreeMap::new(),
+        }
     }
 
-    let mut budget = Budget { limits, used: 0 };
-    let mut inflater = Box::<DecompressorOxide>::default();
-    let mut ready = Vec::new();
-    let mut waiting = BTreeMap::<Base, Vec<Pending>>::new();
-    let mut pos = 12;
-    for _ in 0..count {
-        let start = pos;
-        let first = byte(content, &mut pos)?;
-        let mut size = u64::from(first & 15);
-        let mut shift = 4;
-        let mut next = first;
-        while next & 0x80 != 0 {
-            next = byte(content, &mut pos)?;
-            if shift > 57 {
-                return Err(Error::Protocol("size overflow"));
-            }
-            size |= u64::from(next & 0x7f) << shift;
-            shift += 7;
-        }
-        let code = (first >> 4) & 7;
-        let base = match code {
-            6 => {
-                let mut distance = u64::from(byte(content, &mut pos)? & 0x7f);
-                let mut current = content[pos - 1];
-                while current & 0x80 != 0 {
-                    current = byte(content, &mut pos)?;
-                    distance = (distance + 1)
-                        .checked_mul(128)
-                        .ok_or(Error::Protocol("invalid delta base offset"))?
-                        | u64::from(current & 0x7f);
+    pub(crate) fn push(&mut self, mut input: &[u8]) -> Result<(), Error> {
+        while !input.is_empty() {
+            if self.remaining == Some(0) {
+                if input.len() > self.format.raw_len() - self.prefix.len() {
+                    return Err(Error::Protocol("unexpected data after pack objects"));
                 }
-                let base = usize::try_from(distance)
-                    .ok()
-                    .and_then(|distance| start.checked_sub(distance))
-                    .ok_or(Error::Protocol("invalid delta base offset"))?;
-                Base::Offset(base)
+                self.prefix.extend_from_slice(input);
+                break;
             }
-            7 => {
-                let raw = content
-                    .get(pos..pos + trailer_len)
-                    .ok_or(Error::Protocol("truncated pack"))?;
-                let base =
-                    ObjectId::from_raw(format, raw).ok_or(Error::Protocol("truncated pack"))?;
-                pos += trailer_len;
-                Base::Id(base)
-            }
-            _ => {
-                let kind =
-                    Kind::from_pack_type(code).ok_or(Error::Protocol("invalid object type"))?;
-                let size = budget.reserve(size)?;
-                ready.push((
-                    start,
-                    kind,
-                    inflate(&mut inflater, content, &mut pos, size)?,
-                ));
+            if self.current.is_none() {
+                let max = if self.remaining.is_none() { 12 } else { 42 };
+                let take = input.len().min(max - self.prefix.len());
+                let prior = self.prefix.len();
+                self.prefix.extend_from_slice(&input[..take]);
+                let consumed = if self.remaining.is_none() {
+                    if self.prefix.len() < 12 {
+                        break;
+                    }
+                    self.remaining = Some(pack_count(&self.prefix, &self.budget.limits)?);
+                    12
+                } else {
+                    let (entry, size, used) =
+                        match entry_header(&self.prefix, self.position, self.format) {
+                            Err(Error::Protocol("truncated pack")) if self.prefix.len() < max => {
+                                break;
+                            }
+                            result => result?,
+                        };
+                    let size = self.budget.reserve(size)?;
+                    self.inflater.init();
+                    self.current = Some(Inflating {
+                        start: self.position,
+                        entry,
+                        output: vec![0; size],
+                        written: 0,
+                    });
+                    used
+                };
+                if let Some(hash) = &mut self.checksum {
+                    hash.update(&self.prefix[..consumed]);
+                }
+                self.position = self
+                    .position
+                    .checked_add(consumed)
+                    .ok_or(Error::Protocol("size overflow"))?;
+                input = &input[consumed - prior..];
+                self.prefix.clear();
                 continue;
             }
-        };
-        let size = budget.reserve(size)?;
-        let delta = inflate(&mut inflater, content, &mut pos, size)?;
-        waiting.entry(base).or_default().push(Pending {
-            offset: start,
-            delta,
-        });
-    }
-    if pos != content.len() {
-        return Err(Error::Protocol("unexpected data after pack objects"));
+
+            let current = self.current.as_mut().unwrap();
+            let flags = inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER
+                | inflate_flags::TINFL_FLAG_COMPUTE_ADLER32
+                | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF
+                | inflate_flags::TINFL_FLAG_HAS_MORE_INPUT;
+            let (status, used, written) = decompress(
+                &mut self.inflater,
+                input,
+                &mut current.output,
+                current.written,
+                flags,
+            );
+            current.written += written;
+            if let Some(hash) = &mut self.checksum {
+                hash.update(&input[..used]);
+            }
+            self.position = self
+                .position
+                .checked_add(used)
+                .ok_or(Error::Protocol("size overflow"))?;
+            input = &input[used..];
+            match status {
+                // An exact output fill can precede the zlib trailer in the next chunk.
+                TINFLStatus::NeedsMoreInput | TINFLStatus::HasMoreOutput if input.is_empty() => {
+                    break;
+                }
+                TINFLStatus::Done if current.written == current.output.len() => {}
+                _ => return Err(Error::Protocol("invalid compressed object")),
+            }
+            let current = self.current.take().unwrap();
+            match current.entry {
+                Entry::Full(kind) => self.ready.push((current.start, kind, current.output)),
+                Entry::Delta(base) => self.waiting.entry(base).or_default().push(Pending {
+                    offset: current.start,
+                    delta: current.output,
+                }),
+            }
+            *self.remaining.as_mut().unwrap() -= 1;
+        }
+        Ok(())
     }
 
-    // Each base wakes its dependents once, including forward REF_DELTA
-    // references. Duplicate IDs can still have distinct offset dependents.
-    let mut objects = BTreeMap::new();
-    while let Some((offset, kind, data)) = ready.pop() {
-        let id = object_id(format, kind, &data);
-        for key in [Base::Offset(offset), Base::Id(id)] {
-            if let Some(children) = waiting.remove(&key) {
-                for child in children {
-                    let expanded = apply_delta(&data, &child.delta, &mut budget)?;
-                    ready.push((child.offset, kind, expanded));
+    pub(crate) fn finish(self) -> Result<Objects, Error> {
+        if self.remaining.is_none() {
+            return Err(Error::Protocol("invalid pack header"));
+        }
+        if self.remaining != Some(0) || self.prefix.len() != self.format.raw_len() {
+            return Err(Error::Protocol("truncated pack"));
+        }
+        if let Some(hash) = self.checksum
+            && hash.finish().as_bytes() != self.prefix
+        {
+            return Err(Error::ChecksumMismatch);
+        }
+        let Self {
+            format,
+            mut ready,
+            mut waiting,
+            mut budget,
+            ..
+        } = self;
+        // Each base wakes its dependents once, including forward REF_DELTA
+        // references. Duplicate IDs can still have distinct offset dependents.
+        let mut objects = BTreeMap::new();
+        while let Some((offset, kind, data)) = ready.pop() {
+            let id = object_id(format, kind, &data);
+            for key in [Base::Offset(offset), Base::Id(id)] {
+                if let Some(children) = waiting.remove(&key) {
+                    for child in children {
+                        let expanded = apply_delta(&data, &child.delta, &mut budget)?;
+                        ready.push((child.offset, kind, expanded));
+                    }
                 }
             }
+            objects.insert(id, (kind, data));
         }
-        objects.insert(id, (kind, data));
+        if !waiting.is_empty() {
+            return Err(Error::Protocol("delta base missing from pack"));
+        }
+        Ok(objects)
     }
-    if !waiting.is_empty() {
-        return Err(Error::Protocol("delta base missing from pack"));
+}
+
+// Buffered callers can authenticate the whole pack before allocating object
+// storage. The incremental path hashes exactly the bytes consumed instead.
+pub(crate) fn parse(format: ObjectFormat, pack: &[u8], limits: &Limits) -> Result<Objects, Error> {
+    if pack.len() < 12 + format.raw_len() {
+        return Err(Error::Protocol("invalid pack header"));
     }
-    Ok(objects)
+    pack_count(pack, limits)?;
+    let (content, trailer) = pack.split_at(pack.len() - format.raw_len());
+    let mut hash = Hasher::new(format);
+    hash.update(content);
+    if hash.finish().as_bytes() != trailer {
+        return Err(Error::ChecksumMismatch);
+    }
+    let mut decoder = Decoder::new(format, *limits);
+    decoder.checksum = None;
+    decoder.push(pack)?;
+    decoder.finish()
 }
 
 #[cfg(test)]
@@ -317,12 +447,15 @@ mod tests {
         let mut by_ref = header(7, delta().len());
         by_ref.extend_from_slice(base_id.as_bytes());
         by_ref.extend(compress_to_vec_zlib(&delta(), 6));
-        let objects = parse(
-            ObjectFormat::Sha1,
-            &pack(&[base, ofs, by_ref]),
-            &Limits::default(),
-        )
-        .unwrap();
+        let bytes = pack(&[base, ofs, by_ref]);
+        let objects = parse(ObjectFormat::Sha1, &bytes, &Limits::default()).unwrap();
+        for size in 1..=bytes.len() {
+            let mut decoder = Decoder::new(ObjectFormat::Sha1, Limits::default());
+            for chunk in bytes.chunks(size) {
+                decoder.push(chunk).unwrap();
+            }
+            assert_eq!(decoder.finish().unwrap(), objects);
+        }
         let expected = b"hello world!!!!!\n";
         let derived = object_id(ObjectFormat::Sha1, Kind::Blob, expected);
         assert_eq!(objects.len(), 2);
@@ -474,7 +607,7 @@ mod tests {
     #[test]
     fn rejects_out_of_range_delta_copies() {
         let mut budget = Budget {
-            limits: &Limits::default(),
+            limits: Limits::default(),
             used: 0,
         };
         assert!(apply_delta(BASE, &[BASE.len() as u8, 4, 0x91, 200, 4], &mut budget).is_err());

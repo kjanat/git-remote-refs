@@ -17,11 +17,14 @@ type gitWrapper struct {
 	callerInst               *host.ComponentInstance
 	fnCandidates             *host.ExportedFunc
 	fnParseAdvertisement     *host.ExportedFunc
+	fnFetchDecoderFinish     *host.ExportedFunc
+	fnFetchDecoderPush       *host.ExportedFunc
 	fnNewRemote              *host.ExportedFunc
 	fnRemoteAcceptDiscovery  *host.ExportedFunc
 	fnRemoteAcceptFetch      *host.ExportedFunc
 	fnRemoteAcceptList       *host.ExportedFunc
 	fnRemoteAdvertisement    *host.ExportedFunc
+	fnRemoteBeginFetch       *host.ExportedFunc
 	fnRemoteDiscoveryRequest *host.ExportedFunc
 	fnRemoteFetchRequest     *host.ExportedFunc
 	fnRemoteListRequest      *host.ExportedFunc
@@ -37,11 +40,14 @@ func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstan
 	w_ := &gitWrapper{callerInst: caller}
 	w_.fnCandidates = host.LookupExport(callee, "candidates")
 	w_.fnParseAdvertisement = host.LookupExport(callee, "parse-advertisement")
+	w_.fnFetchDecoderFinish = host.LookupExport(callee, "[method]fetch-decoder.finish")
+	w_.fnFetchDecoderPush = host.LookupExport(callee, "[method]fetch-decoder.push")
 	w_.fnNewRemote = host.LookupExport(callee, "[constructor]remote")
 	w_.fnRemoteAcceptDiscovery = host.LookupExport(callee, "[method]remote.accept-discovery")
 	w_.fnRemoteAcceptFetch = host.LookupExport(callee, "[method]remote.accept-fetch")
 	w_.fnRemoteAcceptList = host.LookupExport(callee, "[method]remote.accept-list")
 	w_.fnRemoteAdvertisement = host.LookupExport(callee, "[method]remote.advertisement")
+	w_.fnRemoteBeginFetch = host.LookupExport(callee, "[method]remote.begin-fetch")
 	w_.fnRemoteDiscoveryRequest = host.LookupExport(callee, "[method]remote.discovery-request")
 	w_.fnRemoteFetchRequest = host.LookupExport(callee, "[method]remote.fetch-request")
 	w_.fnRemoteListRequest = host.LookupExport(callee, "[method]remote.list-request")
@@ -91,6 +97,93 @@ func (w *gitWrapper) ParseAdvertisement(ctx context.Context, body []uint8) (Resu
 			},
 			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemResultRefListError(ctx, caller, callee, w.callerInst, w, w.fnParseAdvertisement.ResultType(0), uint32(stack[0])); err_ != nil {
+					return err_
+				} else {
+					resVal_ = v_
+				}
+				return nil
+			},
+		)
+		if callErr_ != nil {
+			return nil, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
+		}
+	}
+	return resVal_, nil
+}
+
+type fetchDecoderRemote struct {
+	w *gitWrapper
+	h *FetchDecoderHandle
+}
+
+func (d_ *fetchDecoderRemote) Finish(ctx context.Context) (ResultListGitObjectError, error) {
+	var resVal_ ResultListGitObjectError
+	{
+		callErr_ := d_.w.fnFetchDecoderFinish.CallRaw(ctx, d_.w.callerInst,
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				{
+					tr_ := d_.w.fnFetchDecoderFinish.ParamType(0).(wacogo.TypeBorrow).ResourceType
+					callerH_, err_ := d_.h.bind(caller, d_.w.callerInst)
+					if err_ != nil {
+						return err_
+					}
+					srcH_, err_ := caller.LookupBorrowable(tr_, callerH_)
+					if err_ != nil {
+						return err_
+					}
+					dstH_, err_ := srcH_.LendTo(callee.TransferTarget(), callee.Task())
+					if err_ != nil {
+						return err_
+					}
+					stack[0] = uint64(dstH_.HandleID())
+				}
+				return nil
+			},
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				if v_, err_ := liftMemResultListGitObjectError(ctx, caller, callee, d_.w.callerInst, d_.w, d_.w.fnFetchDecoderFinish.ResultType(0), uint32(stack[0])); err_ != nil {
+					return err_
+				} else {
+					resVal_ = v_
+				}
+				return nil
+			},
+		)
+		if callErr_ != nil {
+			return nil, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
+		}
+	}
+	return resVal_, nil
+}
+
+func (d_ *fetchDecoderRemote) Push(ctx context.Context, chunk []uint8) (Result_Error, error) {
+	var resVal_ Result_Error
+	arg0_ := chunk
+	{
+		callErr_ := d_.w.fnFetchDecoderPush.CallRaw(ctx, d_.w.callerInst,
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				{
+					tr_ := d_.w.fnFetchDecoderPush.ParamType(0).(wacogo.TypeBorrow).ResourceType
+					callerH_, err_ := d_.h.bind(caller, d_.w.callerInst)
+					if err_ != nil {
+						return err_
+					}
+					srcH_, err_ := caller.LookupBorrowable(tr_, callerH_)
+					if err_ != nil {
+						return err_
+					}
+					dstH_, err_ := srcH_.LendTo(callee.TransferTarget(), callee.Task())
+					if err_ != nil {
+						return err_
+					}
+					stack[0] = uint64(dstH_.HandleID())
+				}
+				if err_ := lowerFlatListU8(ctx, caller, callee, d_.w.callerInst, d_.w.fnFetchDecoderPush.ParamType(1), stack[1:3], arg0_); err_ != nil {
+					return err_
+				}
+				return nil
+			},
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				if v_, err_ := liftMemResult_Error(ctx, caller, callee, d_.w.callerInst, d_.w, d_.w.fnFetchDecoderPush.ResultType(0), uint32(stack[0])); err_ != nil {
 					return err_
 				} else {
 					resVal_ = v_
@@ -295,6 +388,55 @@ func (d_ *remoteRemote) Advertisement(ctx context.Context) (ResultOptionRefListE
 			},
 			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemResultOptionRefListError(ctx, caller, callee, d_.w.callerInst, d_.w, d_.w.fnRemoteAdvertisement.ResultType(0), uint32(stack[0])); err_ != nil {
+					return err_
+				} else {
+					resVal_ = v_
+				}
+				return nil
+			},
+		)
+		if callErr_ != nil {
+			return nil, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
+		}
+	}
+	return resVal_, nil
+}
+
+func (d_ *remoteRemote) BeginFetch(ctx context.Context, status uint16, contentType OptionString, oids []string) (ResultFetchDecoderError, error) {
+	var resVal_ ResultFetchDecoderError
+	arg0_ := status
+	arg1_ := contentType
+	arg2_ := oids
+	{
+		callErr_ := d_.w.fnRemoteBeginFetch.CallRaw(ctx, d_.w.callerInst,
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				{
+					tr_ := d_.w.fnRemoteBeginFetch.ParamType(0).(wacogo.TypeBorrow).ResourceType
+					callerH_, err_ := d_.h.bind(caller, d_.w.callerInst)
+					if err_ != nil {
+						return err_
+					}
+					srcH_, err_ := caller.LookupBorrowable(tr_, callerH_)
+					if err_ != nil {
+						return err_
+					}
+					dstH_, err_ := srcH_.LendTo(callee.TransferTarget(), callee.Task())
+					if err_ != nil {
+						return err_
+					}
+					stack[0] = uint64(dstH_.HandleID())
+				}
+				stack[1] = uint64(arg0_)
+				if err_ := lowerFlatOptionString(ctx, caller, callee, d_.w.callerInst, d_.w.fnRemoteBeginFetch.ParamType(2), stack[2:5], arg1_); err_ != nil {
+					return err_
+				}
+				if err_ := lowerFlatListString(ctx, caller, callee, d_.w.callerInst, d_.w.fnRemoteBeginFetch.ParamType(3), stack[5:7], arg2_); err_ != nil {
+					return err_
+				}
+				return nil
+			},
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				if v_, err_ := liftMemResultFetchDecoderError(ctx, caller, callee, d_.w.callerInst, d_.w, d_.w.fnRemoteBeginFetch.ResultType(0), uint32(stack[0])); err_ != nil {
 					return err_
 				} else {
 					resVal_ = v_

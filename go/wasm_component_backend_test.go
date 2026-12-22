@@ -120,6 +120,28 @@ func (r faultyRemote) AcceptDiscovery(ctx context.Context, response git.Response
 	return inject(r.f, "AcceptDiscovery", func() (git.Result_Error, error) { return r.real.AcceptDiscovery(ctx, response) })
 }
 
+type faultyDecoder struct {
+	real *git.FetchDecoderHandle
+	f    *fault
+}
+
+func (r faultyRemote) BeginFetch(ctx context.Context, status uint16, contentType git.OptionString, oids []string) (git.ResultFetchDecoderError, error) {
+	result, err := inject(r.f, "BeginFetch", func() (git.ResultFetchDecoderError, error) { return r.real.BeginFetch(ctx, status, contentType, oids) })
+	if ok, yes := result.(git.ResultFetchDecoderErrorOk); yes && err == nil {
+		return git.ResultFetchDecoderErrorOk{Value: git.NewFetchDecoderHandle(faultyDecoder{ok.Value, r.f})}, nil
+	}
+	return result, err
+}
+
+func (d faultyDecoder) Drop(ctx context.Context) error { return d.real.Drop(ctx) }
+func (d faultyDecoder) Push(ctx context.Context, chunk []byte) (git.Result_Error, error) {
+	return inject(d.f, "Push", func() (git.Result_Error, error) { return d.real.Push(ctx, chunk) })
+}
+
+func (d faultyDecoder) Finish(ctx context.Context) (git.ResultListGitObjectError, error) {
+	return inject(d.f, "Finish", func() (git.ResultListGitObjectError, error) { return d.real.Finish(ctx) })
+}
+
 func (r faultyRemote) AcceptFetch(ctx context.Context, response git.Response, oids []string) (git.ResultFetchedError, error) {
 	return inject(r.f, "AcceptFetch", func() (git.ResultFetchedError, error) { return r.real.AcceptFetch(ctx, response, oids) })
 }
@@ -231,11 +253,15 @@ func TestComponentFailures(t *testing.T) {
 		{"resolve", "Resolve", 1, git.ResultResolutionErrorErr{Value: git.ErrorInvalidRefName{}}, nil, "invalid-ref-name"},
 		{"object", "FetchRequest", 1, nil, errInjected, ""},
 		{"object", "FetchRequest", 1, nil, nil, unexpected},
-		{"object", "AcceptFetch", 1, nil, errInjected, ""},
-		{"object", "AcceptFetch", 1, nil, nil, unexpected},
-		{"object", "AcceptFetch", 1, git.ResultFetchedErrorOk{Value: git.Fetched{Wanted: []git.GitObject{nil}}}, nil, unexpected},
-		{"object", "AcceptFetch", 1, git.ResultFetchedErrorOk{Value: git.Fetched{Wanted: []git.GitObject{git.GitObjectBlob{}}, Objects: []git.TupleStringGitObject{{F0: "x"}}}}, nil, unexpected},
-		{"object", "AcceptFetch", 1, git.ResultFetchedErrorErr{}, nil, unexpected},
+		{"object", "BeginFetch", 1, nil, errInjected, ""},
+		{"object", "BeginFetch", 1, nil, nil, unexpected},
+		{"object", "Push", 1, nil, errInjected, ""},
+		{"object", "Push", 1, nil, nil, unexpected},
+		{"object", "Finish", 1, nil, errInjected, ""},
+		{"object", "Finish", 1, nil, nil, unexpected},
+		{"object", "Finish", 1, git.ResultListGitObjectErrorOk{Value: []git.GitObject{nil}}, nil, unexpected},
+		{"object", "Finish", 1, git.ResultListGitObjectErrorOk{Value: []git.GitObject{git.GitObjectBlob{}}}, nil, unexpected},
+		{"object", "Finish", 1, git.ResultListGitObjectErrorErr{}, nil, unexpected},
 		{"peel", "FetchRequest", 2, nil, errInjected, ""},
 	} {
 		name := fmt.Sprintf("%s/%s#%d/%v/%T", tc.operation, tc.method, tc.call, tc.err, tc.result)

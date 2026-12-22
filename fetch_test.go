@@ -2,6 +2,7 @@ package gitremoterefs
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,10 +14,16 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // Have Git pack exactly the specified objects, without their tag targets.
 func exactPack(t *testing.T, name string, ids ...string) []byte {
+	t.Helper()
+	return packfile(rawPack(t, name, ids...))
+}
+
+func rawPack(t *testing.T, name string, ids ...string) []byte {
 	t.Helper()
 	cmd := exec.Command("git", "-C", filepath.Join(root, name+".git"), "pack-objects", "--stdout")
 	cmd.Env = append(os.Environ(), gitEnv...)
@@ -25,7 +32,7 @@ func exactPack(t *testing.T, name string, ids ...string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return packfile(data)
+	return data
 }
 
 type fetchStep struct {
@@ -196,5 +203,66 @@ func TestSharedTagChains(t *testing.T) {
 				t.Fatalf("%s: wrong object at %d", line, i)
 			}
 		}
+	}
+}
+
+func TestFetchRejectsObjectCountBeforeHTTPDone(t *testing.T) {
+	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			backend.ServeHTTP(w, r)
+			return
+		}
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+			return
+		}
+		framed := packfile([]byte("PACK\x00\x00\x00\x02\x00\x01\x86\xa1"))
+		respond(t, w, http.StatusOK, resultT, framed[:len(framed)-4])
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(10 * time.Second):
+			t.Error("client did not close the rejected pack")
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err := shared.GetObject(ctx, repo(server, "sha1"), rev(t, "sha1", "main"))
+	wantCode(t, err, CodeLimitExceeded, 0, "object count")
+}
+
+func TestStreamedFetchRequiresFinalFlushAndEOF(t *testing.T) {
+	oid := rev(t, "sha1", "main:file")
+	pack := rawPack(t, "sha1", oid)
+	// Reframe each pack byte separately, including the zlib and Git trailers.
+	body := pkt([]byte("packfile\n"))
+	for _, b := range pack {
+		body = append(body, pkt([]byte{1, b})...)
+	}
+	complete := append(slices.Clone(body), "0000"...)
+	server := expectFetches(t,
+		fetchStep{[]string{oid}, body},
+		fetchStep{[]string{oid}, append(slices.Clone(complete), 'x')},
+		fetchStep{[]string{oid}, complete},
+	)
+	err := shared.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
+		for _, detail := range []string{"truncated packet header", "unexpected data after packfile"} {
+			objects, err := s.GetObjects(oid)
+			wantCode(t, err, CodeProtocol, 0, detail)
+			if len(objects) != 0 {
+				t.Fatal("unverified object escaped")
+			}
+		}
+		objects, err := s.GetObjects(oid)
+		if err != nil {
+			return err
+		}
+		if len(objects) != 1 || objects[0].ObjectID() != oid {
+			t.Fatalf("objects = %v", objects)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

@@ -1,11 +1,13 @@
 package gitprotocol
 
 import (
+	"bufio"
 	"bytes"
 	"compress/zlib"
 	"context"
 	"encoding/binary"
 	"errors"
+	"hash"
 	"io"
 	"math"
 	"slices"
@@ -95,16 +97,15 @@ type resettableZlibReader interface {
 }
 
 type zlibInflater struct {
-	source        bytes.Reader
 	decompressor  resettableZlibReader
 	trailingProbe [1]byte
 }
 
-func (inflater *zlibInflater) inflate(input []byte, position *int, size int) ([]byte, error) {
+func (inflater *zlibInflater) inflate(source *packInput, size int) ([]byte, error) {
 	invalidCompressedObject := protocolViolation("invalid compressed object")
-	inflater.source.Reset(input[*position:])
+
 	if inflater.decompressor == nil {
-		decompressor, err := zlib.NewReader(&inflater.source)
+		decompressor, err := zlib.NewReader(source)
 		if err != nil {
 			return nil, invalidCompressedObject
 		}
@@ -113,7 +114,7 @@ func (inflater *zlibInflater) inflate(input []byte, position *int, size int) ([]
 			return nil, invalidCompressedObject
 		}
 		inflater.decompressor = resettable
-	} else if err := inflater.decompressor.Reset(&inflater.source, nil); err != nil {
+	} else if err := inflater.decompressor.Reset(source, nil); err != nil {
 		return nil, invalidCompressedObject
 	}
 	output := make([]byte, size)
@@ -123,7 +124,7 @@ func (inflater *zlibInflater) inflate(input []byte, position *int, size int) ([]
 	if extra, err := inflater.decompressor.Read(inflater.trailingProbe[:]); extra != 0 || !errors.Is(err, io.EOF) {
 		return nil, invalidCompressedObject
 	}
-	*position += len(input[*position:]) - inflater.source.Len()
+
 	return output, nil
 }
 
@@ -205,12 +206,9 @@ func parsePack(ctx context.Context, format ObjectFormat, pack []byte, limits Lim
 	if len(pack) < 12+trailerLength || !bytes.Equal(pack[:4], []byte("PACK")) {
 		return nil, protocolViolation("invalid pack header")
 	}
-	if version := binary.BigEndian.Uint32(pack[4:8]); version != 2 && version != 3 {
-		return nil, protocolViolation("unsupported pack version")
-	}
-	count := binary.BigEndian.Uint32(pack[8:12])
-	if count > limits.MaxObjects {
-		return nil, limitExceeded("object count")
+	count, err := packCount(pack, limits)
+	if err != nil {
+		return nil, err
 	}
 	content, trailer := pack[:len(pack)-trailerLength], pack[len(pack)-trailerLength:]
 	checksum := newObjectHasher(format)
@@ -219,28 +217,91 @@ func parsePack(ctx context.Context, format ObjectFormat, pack []byte, limits Lim
 		return nil, errorWithCode(ErrorCodeChecksumMismatch)
 	}
 
+	return parseEntries(ctx, format, &packInput{src: bufio.NewReader(bytes.NewReader(content[12:])), position: 12}, limits, count)
+}
+
+func packCount(pack []byte, limits Limits) (uint32, error) {
+	if version := binary.BigEndian.Uint32(pack[4:8]); version != 2 && version != 3 {
+		return 0, protocolViolation("unsupported pack version")
+	}
+	count := binary.BigEndian.Uint32(pack[8:12])
+	if count > limits.MaxObjects {
+		return 0, limitExceeded("object count")
+	}
+	return count, nil
+}
+
+// Implement both Reader and ByteReader so zlib never reads past an entry.
+// Offsets and the digest count consumed bytes, excluding buffered lookahead.
+type packInput struct {
+	src      *bufio.Reader
+	position int
+	checksum hash.Hash
+	one      [1]byte
+}
+
+func (in *packInput) Read(p []byte) (int, error) {
+	n, err := in.src.Read(p)
+	if n > math.MaxInt-in.position {
+		return 0, limitExceeded("pack size")
+	}
+	in.position += n
+	if in.checksum != nil {
+		in.checksum.Write(p[:n])
+	}
+	return n, err
+}
+
+func (in *packInput) ReadByte() (byte, error) {
+	_, err := io.ReadFull(in, in.one[:])
+	return in.one[0], err
+}
+
+func (in *packInput) next() (byte, error) {
+	b, err := in.ReadByte()
+	if err != nil {
+		return 0, protocolViolation("truncated pack")
+	}
+	return b, nil
+}
+
+func readPack(ctx context.Context, format ObjectFormat, src io.Reader, limits Limits) ([]packedObject, error) {
+	in := &packInput{src: bufio.NewReader(src), checksum: newObjectHasher(format)}
+	var header [12]byte
+	if _, err := io.ReadFull(in, header[:]); err != nil || string(header[:4]) != "PACK" {
+		return nil, protocolViolation("invalid pack header")
+	}
+	count, err := packCount(header[:], limits)
+	if err != nil {
+		return nil, err
+	}
+	return parseEntries(ctx, format, in, limits, count)
+}
+
+func parseEntries(ctx context.Context, format ObjectFormat, in *packInput, limits Limits, count uint32) ([]packedObject, error) {
+	trailerLength := format.RawLength()
 	budget := objectSizeBudget{limits: limits}
 	var inflater zlibInflater
 	entries := make([]resolvedEntry, 0, count)
 	var pending []pendingDelta
 	indexByOffset := make(map[int]int, count)
 	startByIndex := make([]int, 0, count)
-	position := 12
+
 	for index := range int(count) {
 		if index%cancellationCheckInterval == 0 {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 		}
-		start := position
-		first, err := readPackByte(content, &position)
+		start := in.position
+		first, err := in.next()
 		if err != nil {
 			return nil, err
 		}
 		size := uint64(first & 15)
 		shift := 4
 		for next := first; next&0x80 != 0; {
-			if next, err = readPackByte(content, &position); err != nil {
+			if next, err = in.next(); err != nil {
 				return nil, err
 			}
 			if shift > 57 {
@@ -253,16 +314,16 @@ func parsePack(ctx context.Context, format ObjectFormat, pack []byte, limits Lim
 		startByIndex = append(startByIndex, start)
 		switch code := (first >> 4) & 7; code {
 		case 6:
-			current, err := readPackByte(content, &position)
+			current, err := in.next()
 			if err != nil {
 				return nil, err
 			}
 			distance := uint64(current & 0x7f)
 			for current&0x80 != 0 {
-				if current, err = readPackByte(content, &position); err != nil {
+				if current, err = in.next(); err != nil {
 					return nil, err
 				}
-				if distance+1 > math.MaxUint64/128 {
+				if distance >= math.MaxUint64/128 {
 					return nil, protocolViolation("invalid delta base offset")
 				}
 				distance = (distance+1)*128 | uint64(current&0x7f)
@@ -274,7 +335,7 @@ func parsePack(ctx context.Context, format ObjectFormat, pack []byte, limits Lim
 			if err != nil {
 				return nil, err
 			}
-			delta, err := inflater.inflate(content, &position, reserved)
+			delta, err := inflater.inflate(in, reserved)
 			if err != nil {
 				return nil, err
 			}
@@ -282,16 +343,17 @@ func parsePack(ctx context.Context, format ObjectFormat, pack []byte, limits Lim
 			pending = append(pending, pendingDelta{index: index, base: base, delta: delta})
 			entries = append(entries, resolvedEntry{})
 		case 7:
-			if position+trailerLength > len(content) {
+			var raw [32]byte
+			if _, err := io.ReadFull(in, raw[:trailerLength]); err != nil {
 				return nil, protocolViolation("truncated pack")
 			}
-			baseID, _ := ObjectIDFromRaw(format, content[position:position+trailerLength])
-			position += trailerLength
+			baseID, _ := ObjectIDFromRaw(format, raw[:trailerLength])
+
 			reserved, err := budget.reserve(size)
 			if err != nil {
 				return nil, err
 			}
-			delta, err := inflater.inflate(content, &position, reserved)
+			delta, err := inflater.inflate(in, reserved)
 			if err != nil {
 				return nil, err
 			}
@@ -306,14 +368,23 @@ func parsePack(ctx context.Context, format ObjectFormat, pack []byte, limits Lim
 			if err != nil {
 				return nil, err
 			}
-			data, err := inflater.inflate(content, &position, reserved)
+			data, err := inflater.inflate(in, reserved)
 			if err != nil {
 				return nil, err
 			}
 			entries = append(entries, resolvedEntry{kind: kind, data: data, resolved: true})
 		}
 	}
-	if position != len(content) {
+	if in.checksum != nil {
+		var trailer [32]byte
+		if _, err := io.ReadFull(in.src, trailer[:trailerLength]); err != nil {
+			return nil, protocolViolation("truncated pack")
+		}
+		if !bytes.Equal(finishObjectHasher(format, in.checksum).Bytes(), trailer[:trailerLength]) {
+			return nil, errorWithCode(ErrorCodeChecksumMismatch)
+		}
+	}
+	if _, err := in.src.ReadByte(); err != io.EOF {
 		return nil, protocolViolation("unexpected data after pack objects")
 	}
 

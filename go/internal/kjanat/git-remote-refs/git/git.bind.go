@@ -13,14 +13,16 @@ import (
 // Factory builds host-side instances of the Git interface
 // from a Go implementation.
 type Factory struct {
-	engine   *wacogo.Engine
-	comp     *host.Component
-	remoteRT *host.ResourceType
+	engine         *wacogo.Engine
+	comp           *host.Component
+	fetchDecoderRT *host.ResourceType
+	remoteRT       *host.ResourceType
 }
 
 type instanceState struct {
-	impl     Git
-	remoteTR *wacogo.TypeResource
+	impl           Git
+	fetchDecoderTR *wacogo.TypeResource
+	remoteTR       *wacogo.TypeResource
 }
 
 // Deps groups the cross-component dependencies required to instantiate
@@ -33,6 +35,7 @@ func NewFactory(ctx context.Context, e *wacogo.Engine) (*Factory, error) {
 	f_ := &Factory{engine: e}
 	b_ := e.NewHostBuilder("kjanat_git-remote-refs_git")
 
+	f_.fetchDecoderRT = b_.AddResource("fetch-decoder", resourceDtor)
 	f_.remoteRT = b_.AddResource("remote", resourceDtor)
 
 	typObjectFormat_ := b_.AddType("object-format", host.Enum{Cases: []string{"sha1", "sha256"}})
@@ -84,6 +87,16 @@ func NewFactory(ctx context.Context, e *wacogo.Engine) (*Factory, error) {
 		Results: []host.ResultDecl{{Name: "", Type: host.Result{Ok: typRefList_, Err: typError_}}},
 	}, wrapParseAdvertisement(f_))
 
+	b_.AddFunction("[method]fetch-decoder.finish", &host.FuncType{
+		Params:  []host.Param{{Name: "self", Type: f_.fetchDecoderRT.Borrow()}},
+		Results: []host.ResultDecl{{Name: "", Type: host.Result{Ok: host.List{Elem: typGitObject_}, Err: typError_}}},
+	}, wrapFetchDecoderFinish(f_))
+
+	b_.AddFunction("[method]fetch-decoder.push", &host.FuncType{
+		Params:  []host.Param{{Name: "self", Type: f_.fetchDecoderRT.Borrow()}, {Name: "chunk", Type: host.List{Elem: host.U8}}},
+		Results: []host.ResultDecl{{Name: "", Type: host.Result{Err: typError_}}},
+	}, wrapFetchDecoderPush(f_))
+
 	b_.AddFunction("[constructor]remote", &host.FuncType{
 		Params:  []host.Param{{Name: "url", Type: host.String}},
 		Results: []host.ResultDecl{{Name: "", Type: host.Result{Ok: f_.remoteRT.Own(), Err: typError_}}},
@@ -108,6 +121,11 @@ func NewFactory(ctx context.Context, e *wacogo.Engine) (*Factory, error) {
 		Params:  []host.Param{{Name: "self", Type: f_.remoteRT.Borrow()}},
 		Results: []host.ResultDecl{{Name: "", Type: host.Result{Ok: host.Option{Inner: typRefList_}, Err: typError_}}},
 	}, wrapRemoteAdvertisement(f_))
+
+	b_.AddFunction("[method]remote.begin-fetch", &host.FuncType{
+		Params:  []host.Param{{Name: "self", Type: f_.remoteRT.Borrow()}, {Name: "status", Type: host.U16}, {Name: "contentType", Type: host.Option{Inner: host.String}}, {Name: "oids", Type: host.List{Elem: host.String}}},
+		Results: []host.ResultDecl{{Name: "", Type: host.Result{Ok: f_.fetchDecoderRT.Own(), Err: typError_}}},
+	}, wrapRemoteBeginFetch(f_))
 
 	b_.AddFunction("[method]remote.discovery-request", &host.FuncType{
 		Params:  []host.Param{{Name: "self", Type: f_.remoteRT.Borrow()}},
@@ -159,6 +177,7 @@ func (f *Factory) NewInstance(ctx context.Context, impl Git, deps *Deps, opts ..
 	if err_ != nil {
 		return nil, err_
 	}
+	state_.fetchDecoderTR = inst_.Core().ExportedType("fetch-decoder").(*wacogo.TypeResource)
 	state_.remoteTR = inst_.Core().ExportedType("remote").(*wacogo.TypeResource)
 	return inst_, nil
 }
@@ -1626,6 +1645,99 @@ func lowerFlatResponse(ctx context.Context, caller, callee *host.CallContext, h 
 	return nil
 }
 
+func normalizeResultFetchDecoderError(v ResultFetchDecoderError) ResultFetchDecoderError {
+	switch p := v.(type) {
+	case *ResultFetchDecoderErrorOk:
+		if p != nil {
+			return *p
+		}
+	case *ResultFetchDecoderErrorErr:
+		if p != nil {
+			return *p
+		}
+	default:
+		return v
+	}
+	return nil
+}
+
+func fromGoMemResultFetchDecoderError(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v ResultFetchDecoderError) error {
+	switch x := normalizeResultFetchDecoderError(v).(type) {
+	case ResultFetchDecoderErrorOk:
+		if ok_ := cc.Memory().WriteByte(ptr, 0); !ok_ {
+			return fmt.Errorf("wacogo/witgen: fromGoMemResultFetchDecoderError: discriminant: bad memory write")
+		}
+		{
+			oh_, err_ := x.Value.bind(cc, h)
+			if err_ != nil {
+				return err_
+			}
+			x.Value.Invalidate()
+			if ok_ := cc.Memory().WriteUint32Le(ptr+4, oh_); !ok_ {
+				return fmt.Errorf("wacogo/witgen: fromGoMemResultFetchDecoderError: OK arm: handle: bad memory write")
+			}
+		}
+	case ResultFetchDecoderErrorErr:
+		if ok_ := cc.Memory().WriteByte(ptr, 1); !ok_ {
+			return fmt.Errorf("wacogo/witgen: fromGoMemResultFetchDecoderError: discriminant: bad memory write")
+		}
+		if err_ := fromGoMemError(ctx, cc, h, ptr+4, x.Value); err_ != nil {
+			return err_
+		}
+	default:
+		return fmt.Errorf("wacogo/witgen: fromGoMemResultFetchDecoderError: unknown result case")
+	}
+	return nil
+}
+
+func liftMemResultFetchDecoderError(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *gitWrapper, ty wacogo.Type, ptr uint32) (ResultFetchDecoderError, error) {
+	resT_ := ty.(wacogo.TypeResult)
+	_ = resT_
+	var disc_ uint8
+	if tmp_, ok_ := callee.Memory().ReadByte(ptr); !ok_ {
+		return nil, fmt.Errorf("wacogo/witgen: liftMemResultFetchDecoderError: discriminant: bad memory read")
+	} else {
+		disc_ = tmp_
+	}
+	if disc_ > 1 {
+		return nil, fmt.Errorf("invalid discriminant %d", disc_)
+	}
+	if disc_ == 0 {
+		var okVal_ *FetchDecoderHandle
+		{
+			var calleeOh_ uint32
+			if tmp_, ok_ := callee.Memory().ReadUint32Le(ptr + 4); !ok_ {
+				return nil, fmt.Errorf("wacogo/witgen: liftMemResultFetchDecoderError: OK arm: handle: bad memory read")
+			} else {
+				calleeOh_ = tmp_
+			}
+			tr_ := resT_.Ok.(wacogo.TypeOwn).ResourceType
+			dstH_, dstErr_ := callee.TransferOwnTo(caller, tr_, calleeOh_)
+			if dstErr_ != nil {
+				return nil, dstErr_
+			}
+			var impl_ FetchDecoder
+			if obj_, ok_ := dstH_.Type().Instance().LookupExtern(dstH_.Rep()); ok_ {
+				if typed_, ok2_ := obj_.(FetchDecoder); ok2_ {
+					impl_ = typed_
+				}
+			}
+			okVal_ = NewFetchDecoderHandleFrom(dstH_, impl_)
+			if impl_ == nil {
+				okVal_.FetchDecoder = &fetchDecoderRemote{w: w_, h: okVal_}
+			}
+		}
+		return ResultFetchDecoderErrorOk{Value: okVal_}, nil
+	}
+	var errVal_ Error
+	if tmp_, err_ := liftMemError(ctx, caller, callee, h, w_, resT_.Err, ptr+4); err_ != nil {
+		return nil, err_
+	} else {
+		errVal_ = tmp_
+	}
+	return ResultFetchDecoderErrorErr{Value: errVal_}, nil
+}
+
 func normalizeResultFetchedError(v ResultFetchedError) ResultFetchedError {
 	switch p := v.(type) {
 	case *ResultFetchedErrorOk:
@@ -1692,6 +1804,74 @@ func liftMemResultFetchedError(ctx context.Context, caller, callee *host.CallCon
 		errVal_ = tmp_
 	}
 	return ResultFetchedErrorErr{Value: errVal_}, nil
+}
+
+func normalizeResultListGitObjectError(v ResultListGitObjectError) ResultListGitObjectError {
+	switch p := v.(type) {
+	case *ResultListGitObjectErrorOk:
+		if p != nil {
+			return *p
+		}
+	case *ResultListGitObjectErrorErr:
+		if p != nil {
+			return *p
+		}
+	default:
+		return v
+	}
+	return nil
+}
+
+func fromGoMemResultListGitObjectError(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v ResultListGitObjectError) error {
+	switch x := normalizeResultListGitObjectError(v).(type) {
+	case ResultListGitObjectErrorOk:
+		if ok_ := cc.Memory().WriteByte(ptr, 0); !ok_ {
+			return fmt.Errorf("wacogo/witgen: fromGoMemResultListGitObjectError: discriminant: bad memory write")
+		}
+		if err_ := fromGoMemListGitObject(ctx, cc, h, ptr+4, x.Value); err_ != nil {
+			return err_
+		}
+	case ResultListGitObjectErrorErr:
+		if ok_ := cc.Memory().WriteByte(ptr, 1); !ok_ {
+			return fmt.Errorf("wacogo/witgen: fromGoMemResultListGitObjectError: discriminant: bad memory write")
+		}
+		if err_ := fromGoMemError(ctx, cc, h, ptr+4, x.Value); err_ != nil {
+			return err_
+		}
+	default:
+		return fmt.Errorf("wacogo/witgen: fromGoMemResultListGitObjectError: unknown result case")
+	}
+	return nil
+}
+
+func liftMemResultListGitObjectError(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *gitWrapper, ty wacogo.Type, ptr uint32) (ResultListGitObjectError, error) {
+	resT_ := ty.(wacogo.TypeResult)
+	_ = resT_
+	var disc_ uint8
+	if tmp_, ok_ := callee.Memory().ReadByte(ptr); !ok_ {
+		return nil, fmt.Errorf("wacogo/witgen: liftMemResultListGitObjectError: discriminant: bad memory read")
+	} else {
+		disc_ = tmp_
+	}
+	if disc_ > 1 {
+		return nil, fmt.Errorf("invalid discriminant %d", disc_)
+	}
+	if disc_ == 0 {
+		var okVal_ []GitObject
+		if tmp_, err_ := liftMemListGitObject(ctx, caller, callee, h, w_, resT_.Ok, ptr+4); err_ != nil {
+			return nil, err_
+		} else {
+			okVal_ = tmp_
+		}
+		return ResultListGitObjectErrorOk{Value: okVal_}, nil
+	}
+	var errVal_ Error
+	if tmp_, err_ := liftMemError(ctx, caller, callee, h, w_, resT_.Err, ptr+4); err_ != nil {
+		return nil, err_
+	} else {
+		errVal_ = tmp_
+	}
+	return ResultListGitObjectErrorErr{Value: errVal_}, nil
 }
 
 func normalizeResultListStringError(v ResultListStringError) ResultListStringError {
@@ -2702,6 +2882,75 @@ func wrapParseAdvertisement(f *Factory) host.Func {
 	}
 }
 
+func wrapFetchDecoderFinish(f *Factory) host.Func {
+	return func(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64) error {
+		fnType_ := cc.Instance().ExportedFunc("[method]fetch-decoder.finish").Type()
+		_ = fnType_
+		selfObj_, ok_ := h.LookupResource(host.ExternHandle(uint32(stack[0])))
+		if !ok_ {
+			return fmt.Errorf("wacogo/witgen: [method]fetch-decoder.finish: missing rep")
+		}
+		self_ := selfObj_.(FetchDecoder)
+		outPtr_, rerr_ := cc.Realloc(ctx, 0, 0, 4, 16)
+		if rerr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]fetch-decoder.finish: realloc failed: %w", rerr_)
+		}
+		result_, implErr_ := self_.Finish(ctx)
+		if implErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]fetch-decoder.finish: impl returned error: %w", implErr_)
+		}
+		switch enumValue0_ := normalizeResultListGitObjectError(result_).(type) {
+		case ResultListGitObjectErrorOk:
+			for _, enumValue1_ := range enumValue0_.Value {
+				switch enumValue2_ := normalizeGitObject(enumValue1_).(type) {
+				case GitObjectTag:
+					if uint64(enumValue2_.Value.TargetKind) >= 4 {
+						return fmt.Errorf("invalid object-kind discriminant %d", uint64(enumValue2_.Value.TargetKind))
+					}
+				}
+			}
+		}
+		if err_ := fromGoMemResultListGitObjectError(ctx, cc, h, outPtr_, result_); err_ != nil {
+			return err_
+		}
+		stack[0] = uint64(outPtr_)
+		return nil
+	}
+}
+
+func wrapFetchDecoderPush(f *Factory) host.Func {
+	return func(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64) error {
+		fnType_ := cc.Instance().ExportedFunc("[method]fetch-decoder.push").Type()
+		_ = fnType_
+		selfObj_, ok_ := h.LookupResource(host.ExternHandle(uint32(stack[0])))
+		if !ok_ {
+			return fmt.Errorf("wacogo/witgen: [method]fetch-decoder.push: missing rep")
+		}
+		self_ := selfObj_.(FetchDecoder)
+		var chunk []uint8
+		{
+			v_, err_ := toGoFlatListU8(ctx, cc, h, fnType_.Params[1].Type, stack[1:3])
+			if err_ != nil {
+				return err_
+			}
+			chunk = v_
+		}
+		outPtr_, rerr_ := cc.Realloc(ctx, 0, 0, 4, 16)
+		if rerr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]fetch-decoder.push: realloc failed: %w", rerr_)
+		}
+		result_, implErr_ := self_.Push(ctx, chunk)
+		if implErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]fetch-decoder.push: impl returned error: %w", implErr_)
+		}
+		if err_ := fromGoMemResult_Error(ctx, cc, h, outPtr_, result_); err_ != nil {
+			return err_
+		}
+		stack[0] = uint64(outPtr_)
+		return nil
+	}
+}
+
 func wrapNewRemote(f *Factory) host.Func {
 	return func(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64) error {
 		state_ := h.UserState().(*instanceState)
@@ -2883,6 +3132,48 @@ func wrapRemoteAdvertisement(f *Factory) host.Func {
 			}
 		}
 		if err_ := fromGoMemResultOptionRefListError(ctx, cc, h, outPtr_, result_); err_ != nil {
+			return err_
+		}
+		stack[0] = uint64(outPtr_)
+		return nil
+	}
+}
+
+func wrapRemoteBeginFetch(f *Factory) host.Func {
+	return func(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64) error {
+		fnType_ := cc.Instance().ExportedFunc("[method]remote.begin-fetch").Type()
+		_ = fnType_
+		selfObj_, ok_ := h.LookupResource(host.ExternHandle(uint32(stack[0])))
+		if !ok_ {
+			return fmt.Errorf("wacogo/witgen: [method]remote.begin-fetch: missing rep")
+		}
+		self_ := selfObj_.(Remote)
+		status := uint16(stack[1])
+		var contentType OptionString
+		{
+			v_, err_ := toGoFlatOptionString(ctx, cc, h, fnType_.Params[2].Type, stack[2:5])
+			if err_ != nil {
+				return err_
+			}
+			contentType = v_
+		}
+		var oids []string
+		{
+			v_, err_ := toGoFlatListString(ctx, cc, h, fnType_.Params[3].Type, stack[5:7])
+			if err_ != nil {
+				return err_
+			}
+			oids = v_
+		}
+		outPtr_, rerr_ := cc.Realloc(ctx, 0, 0, 4, 16)
+		if rerr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]remote.begin-fetch: realloc failed: %w", rerr_)
+		}
+		result_, implErr_ := self_.BeginFetch(ctx, status, contentType, oids)
+		if implErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]remote.begin-fetch: impl returned error: %w", implErr_)
+		}
+		if err_ := fromGoMemResultFetchDecoderError(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
 		}
 		stack[0] = uint64(outPtr_)

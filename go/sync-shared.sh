@@ -13,6 +13,7 @@ sync_source() {
 }
 
 sync_source ../internal/smarthttpsession/object_batch.go object_batch.go
+sync_source ../internal/smarthttpsession/response.go response.go
 for file in client_test.go session_test.go fetch_test.go large_pack_benchmark_test.go; do
 	sync_source "../$file" "$file"
 done

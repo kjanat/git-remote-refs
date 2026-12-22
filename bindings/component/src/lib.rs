@@ -1,10 +1,12 @@
 use exports::kjanat::git_remote_refs::git::Blob;
 use exports::kjanat::git_remote_refs::git::Commit;
 use exports::kjanat::git_remote_refs::git::Error;
+use exports::kjanat::git_remote_refs::git::FetchDecoder;
 use exports::kjanat::git_remote_refs::git::Fetched;
 use exports::kjanat::git_remote_refs::git::GitObject;
 use exports::kjanat::git_remote_refs::git::GitRef;
 use exports::kjanat::git_remote_refs::git::Guest;
+use exports::kjanat::git_remote_refs::git::GuestFetchDecoder;
 use exports::kjanat::git_remote_refs::git::GuestRemote;
 use exports::kjanat::git_remote_refs::git::Method;
 use exports::kjanat::git_remote_refs::git::ObjectFormat;
@@ -311,25 +313,71 @@ impl GuestRemote for Remote {
             wanted: wants.iter().map(|oid| object(oid, &fetched[oid])).collect(),
             objects: fetched
                 .into_iter()
-                .map(|(oid, entry)| {
-                    (
-                        oid.to_hex(),
-                        match entry {
-                            git::Object::Blob(data) => GitObject::Blob(Blob {
-                                oid: oid.to_hex(),
-                                data,
-                            }),
-                            other => object(&oid, &other),
-                        },
-                    )
-                })
+                .map(|(oid, entry)| (oid.to_hex(), owned_object(oid, entry)))
                 .collect(),
         })
+    }
+
+    fn begin_fetch(
+        &self,
+        status: u16,
+        content_type: Option<String>,
+        oids: Vec<String>,
+    ) -> Result<FetchDecoder, Error> {
+        let wants = object_ids(&oids)?;
+        let decoder = git::FetchDecoder::new(
+            self.state.borrow().capabilities()?,
+            status,
+            content_type.as_deref(),
+            &wants,
+            Limits::default(),
+        )?;
+        Ok(FetchDecoder::new(Decoder {
+            decoder: RefCell::new(Some(decoder)),
+        }))
+    }
+}
+
+struct Decoder {
+    decoder: RefCell<Option<git::FetchDecoder>>,
+}
+
+fn finished() -> Error {
+    Error::Protocol("fetch decoder finished".into())
+}
+
+impl GuestFetchDecoder for Decoder {
+    fn push(&self, chunk: Vec<u8>) -> Result<(), Error> {
+        Ok(self
+            .decoder
+            .borrow_mut()
+            .as_mut()
+            .ok_or_else(finished)?
+            .push(&chunk)?)
+    }
+
+    fn finish(&self) -> Result<Vec<GitObject>, Error> {
+        let fetched = self.decoder.take().ok_or_else(finished)?.finish()?;
+        Ok(fetched
+            .into_iter()
+            .map(|(oid, entry)| owned_object(oid, entry))
+            .collect())
+    }
+}
+
+fn owned_object(oid: ObjectId, entry: git::Object) -> GitObject {
+    match entry {
+        git::Object::Blob(data) => GitObject::Blob(Blob {
+            oid: oid.to_hex(),
+            data,
+        }),
+        other => object(&oid, &other),
     }
 }
 
 impl Guest for Component {
     type Remote = Remote;
+    type FetchDecoder = Decoder;
 
     fn candidates(name: String) -> Result<Vec<String>, Error> {
         if ObjectId::from_hex(name.as_bytes()).is_none() {

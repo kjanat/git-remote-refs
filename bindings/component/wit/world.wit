@@ -140,6 +140,12 @@ interface git {
         objects: list<tuple<string, git-object>>,
     }
 
+    /// One v2 response. Drop on cancellation or after finish.
+    resource fetch-decoder {
+        push: func(chunk: list<u8>) -> result<_, error>;
+        finish: func() -> result<list<git-object>, error>;
+    }
+
     resource remote {
         /// Creates a remote for an HTTP or HTTPS repository.
         constructor(url: string) -> result<remote, error>;
@@ -161,6 +167,8 @@ interface git {
         resolve: func(name: string) -> result<resolution, error>;
         /// Builds a shallow v2 request for the supplied full object IDs.
         fetch-request: func(oids: list<string>) -> result<request, error>;
+        /// Snapshot discovery and validate HTTP metadata before reading the body.
+        begin-fetch: func(status: u16, content-type: option<string>, oids: list<string>) -> result<fetch-decoder, error>;
         /// Uses the current discovery. Finish or discard fetches before rediscovery. Returns requested objects in input order alongside all decoded objects.
         accept-fetch: func(response: response, oids: list<string>) -> result<fetched, error>;
     }

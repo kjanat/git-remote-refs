@@ -1,6 +1,7 @@
 use git_remote_refs::Capabilities;
 use git_remote_refs::Discovery;
 use git_remote_refs::Error;
+use git_remote_refs::FetchDecoder;
 use git_remote_refs::Fetched;
 use git_remote_refs::Kind;
 use git_remote_refs::Limits;
@@ -72,12 +73,21 @@ fn list(name: &str, prefixes: &[&str]) -> RefList {
 fn fetched(name: &str, wants: &[ObjectId]) -> Result<Fetched, Error> {
     let capabilities = capabilities(name);
     let request = remote(name).fetch_request(&capabilities, wants)?;
-    parse_fetch(
+    let reply = exchange(&request, true);
+    let response = reply.response();
+    let fetched = parse_fetch(&capabilities, &response, wants, &Limits::default())?;
+    let mut decoder = FetchDecoder::new(
         &capabilities,
-        &exchange(&request, true).response(),
+        response.status,
+        response.content_type,
         wants,
-        &Limits::default(),
-    )
+        Limits::default(),
+    )?;
+    for byte in response.body.chunks(1) {
+        decoder.push(byte)?;
+    }
+    assert_eq!(decoder.finish()?, fetched.objects);
+    Ok(fetched)
 }
 
 fn fetch(name: &str, wants: &[ObjectId]) -> Result<BTreeMap<ObjectId, Object>, Error> {

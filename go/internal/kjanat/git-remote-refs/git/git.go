@@ -27,6 +27,87 @@ type Git interface {
 	NewRemote(ctx context.Context, url string) (ResultRemoteError, error)
 }
 
+// One v2 response. Drop on cancellation or after finish.
+type FetchDecoder interface {
+	Finish(ctx context.Context) (ResultListGitObjectError, error)
+	Push(ctx context.Context, chunk []uint8) (Result_Error, error)
+}
+
+// FetchDecoderHandle is a Go-side reference to a fetch-decoder resource. It embeds
+// FetchDecoder, so resource methods can be called directly on the handle.
+// Pass FetchDecoderHandle values into and out of component calls; the
+// underlying resource is bound to the appropriate instance automatically.
+type FetchDecoderHandle struct {
+	FetchDecoder // embedded — dispatch wrapper
+	state        host.HandleState
+}
+
+// Drop releases the resource. Idempotent — safe to call on a never-used
+// or already-dropped handle.
+func (h *FetchDecoderHandle) Drop(ctx context.Context) error {
+	return h.state.Drop(ctx, h.Invalidate)
+}
+
+// Invalidate marks the handle as transferred so it cannot be reused.
+// Generated bind/wrap code calls this after passing the handle into a
+// wasm call as own; user code rarely needs it.
+func (h *FetchDecoderHandle) Invalidate() {
+	h.FetchDecoder = nil
+	h.state = host.HandleState{}
+}
+
+// LocalImpl returns the Go value originally registered as the
+// implementation backing this handle when one is reachable in this
+// process. Returns (impl, true) for handles built from local Go values
+// and for handles whose rep resolves in the defining instance's extern
+// table. Returns (zero, false) for handles whose defining instance has
+// no extern table or no entry at the rep, and for handles that have
+// been dropped or invalidated.
+func (h *FetchDecoderHandle) LocalImpl() (FetchDecoder, bool) {
+	impl, ok := h.state.LocalImpl().(FetchDecoder)
+	return impl, ok
+}
+
+func (h *FetchDecoderHandle) bind(cc *host.CallContext, owner *host.ComponentInstance) (uint32, error) {
+	return h.state.Bind(cc, owner)
+}
+
+// NewFetchDecoderHandle wraps a Go implementation of FetchDecoder as a
+// handle that can be passed across component boundaries.
+func NewFetchDecoderHandle(impl FetchDecoder) *FetchDecoderHandle {
+	return NewFetchDecoderHandleIn(nil, impl)
+}
+
+// NewFetchDecoderHandleIn is like NewFetchDecoderHandle, but registers
+// impl with definer — the component instance that defines the fetch-decoder
+// resource — instead of resolving it from the call site. Use this when
+// constructing a handle outside the resource's defining package.
+func NewFetchDecoderHandleIn(definer *host.ComponentInstance, impl FetchDecoder) *FetchDecoderHandle {
+	return &FetchDecoderHandle{
+		FetchDecoder: impl,
+		state:        host.PendingHandle(definer, impl, trGetterFetchDecoder),
+	}
+}
+
+// trGetterFetchDecoder returns the per-instance *wacogo.TypeResource
+// for the fetch-decoder resource by reading the field that NewInstance
+// populates on the package's instanceState struct.
+func trGetterFetchDecoder(s *instanceState) *wacogo.TypeResource {
+	return s.fetchDecoderTR
+}
+
+// NewFetchDecoderHandleFrom wraps an existing wacogo.ResourceHandle as a
+// *FetchDecoderHandle. impl is the dispatcher used for the embedded
+// FetchDecoder interface — pass the local Go impl when reachable, or a
+// forwarder constructed by the importing package when dispatch must
+// round-trip through wasm.
+func NewFetchDecoderHandleFrom(rh wacogo.ResourceHandle, impl FetchDecoder) *FetchDecoderHandle {
+	return &FetchDecoderHandle{
+		FetchDecoder: impl,
+		state:        host.BoundHandle(rh),
+	}
+}
+
 // Remote is the method set of the remote resource. A Go value
 // satisfying Remote can be wrapped with NewRemoteHandle to
 // produce a handle that crosses component boundaries.
@@ -39,6 +120,8 @@ type Remote interface {
 	AcceptList(ctx context.Context, response Response) (Result_Error, error)
 	// Returns the original legacy listing, or none for protocol v2.
 	Advertisement(ctx context.Context) (ResultOptionRefListError, error)
+	// Snapshot discovery and validate HTTP metadata before reading the body.
+	BeginFetch(ctx context.Context, status uint16, contentType OptionString, oids []string) (ResultFetchDecoderError, error)
 	// Builds a request without changing the last accepted discovery. Allow one discovery in flight per remote.
 	DiscoveryRequest(ctx context.Context) (Request, error)
 	// Builds a shallow v2 request for the supplied full object IDs.
@@ -289,6 +372,16 @@ func NoneString() OptionString {
 	return OptionString{}
 }
 
+// ResultFetchDecoderError corresponds to a WIT result<...> type.
+type (
+	ResultFetchDecoderError    interface{ isResultFetchDecoderError() }
+	ResultFetchDecoderErrorOk  struct{ Value *FetchDecoderHandle }
+	ResultFetchDecoderErrorErr struct{ Value Error }
+)
+
+func (ResultFetchDecoderErrorOk) isResultFetchDecoderError()  {}
+func (ResultFetchDecoderErrorErr) isResultFetchDecoderError() {}
+
 // ResultFetchedError corresponds to a WIT result<...> type.
 type (
 	ResultFetchedError    interface{ isResultFetchedError() }
@@ -298,6 +391,16 @@ type (
 
 func (ResultFetchedErrorOk) isResultFetchedError()  {}
 func (ResultFetchedErrorErr) isResultFetchedError() {}
+
+// ResultListGitObjectError corresponds to a WIT result<...> type.
+type (
+	ResultListGitObjectError    interface{ isResultListGitObjectError() }
+	ResultListGitObjectErrorOk  struct{ Value []GitObject }
+	ResultListGitObjectErrorErr struct{ Value Error }
+)
+
+func (ResultListGitObjectErrorOk) isResultListGitObjectError()  {}
+func (ResultListGitObjectErrorErr) isResultListGitObjectError() {}
 
 // ResultListStringError corresponds to a WIT result<...> type.
 type (
