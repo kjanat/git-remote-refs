@@ -2,6 +2,7 @@ use git_remote_refs as git;
 use git_remote_refs::Error;
 use git_remote_refs::Limits;
 use git_remote_refs::ObjectId;
+use git_remote_refs_session::List;
 use git_remote_refs_session::State;
 use js_sys::Reflect;
 use serde::Serialize;
@@ -237,15 +238,17 @@ impl From<git::ObjectFormat> for ObjectFormat {
 
 impl From<&git::RefList> for RefList {
     fn from(list: &git::RefList) -> Self {
+        List::from(list).into()
+    }
+}
+
+impl From<List<'_>> for RefList {
+    fn from(list: List<'_>) -> Self {
         Self {
-            object_format: list.format.into(),
-            refs: list
-                .refs
-                .iter()
-                .map(|(name, entry)| (name.clone(), entry.into()))
-                .collect(),
-            unborn: list.unborn.clone(),
-            prefixes: list.prefixes.clone(),
+            object_format: list.format().into(),
+            refs: list.refs(),
+            unborn: list.unborn(),
+            prefixes: list.prefixes(),
         }
     }
 }
@@ -450,7 +453,7 @@ impl JsRemote {
     /// Checks Git’s candidate names against the current listing and reports any missing coverage.
     pub fn resolve(&self, name: &str) -> Result<Ts<Resolution>, JsValue> {
         let list = self.state.list().map_err(error)?;
-        ts(&Resolution::from(git::resolve(list, name).map_err(error)?))
+        ts(&Resolution::from(list.resolve(name).map_err(error)?))
     }
 
     #[wasm_bindgen(js_name = objectFormat)]

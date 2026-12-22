@@ -24,12 +24,20 @@ func main() {
 	backend := &cgi.Handler{Path: git, Args: []string{"http-backend"}, Env: []string{
 		"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 	}}
+	requests, err := os.Create("requests.log")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer requests.Close()
 	mux := http.NewServeMux()
 	for _, kind := range []string{"legacy", "refs", "trees"} {
 		for _, endpoint := range []string{"/info/refs", "/git-upload-pack"} {
 			mux.HandleFunc("/"+kind+endpoint, func(w http.ResponseWriter, r *http.Request) {
 				if kind == "legacy" {
 					r.Header.Del("Git-Protocol")
+				}
+				if _, err := fmt.Fprintf(requests, "%s %s %s %s\n", kind, r.Method, endpoint, r.Header.Get("Git-Protocol")); err != nil {
+					log.Fatal(err)
 				}
 				r.URL.Path = "/repo.git" + endpoint
 				backend.ServeHTTP(w, r)

@@ -44,8 +44,11 @@ func operation(kind, url string) (func(), func()) {
 			if e != nil {
 				panic(e)
 			}
-			if len(refs.Refs) != 22222 {
-				panic(len(refs.Refs))
+			_, first := refs.Refs["refs/tags/v1"]
+			_, last := refs.Refs["refs/tags/v29999"]
+			_, outside := refs.Refs["refs/tags/v3"]
+			if len(refs.Refs) != 22222 || !first || !last || outside {
+				panic("unexpected Git refs")
 			}
 		}
 	}, closeClient

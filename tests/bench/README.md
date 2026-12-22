@@ -10,7 +10,7 @@ Install the repository toolchain, Git, curl, tar, Python 3.10+ and the [Playwrig
 - Set `BENCH_BASE` and `BENCH_HEAD` to compare specific Git revisions. Both need streaming fetch and batch lookups. The head also needs incremental listings for the Wasm input comparison.
 - To repeat a historical run, select the recorded Node, Bun and Deno versions in mise. Set `BENCH_PLAYWRIGHT` and `BENCH_WORKERD` to the recorded npm versions of `playwright-core` and `@cloudflare/workerd-linux-64`. Set `BENCH_CHROMIUM`, `BENCH_FIREFOX` or `BENCH_WEBKIT` to an executable path to use a specific Playwright-compatible browser.
 
-Read `target/bench/summary.md` for medians, `target/bench/versions.json` for the resolved tools and `target/bench/samples.jsonl` for individual measurements, revision IDs and browser versions. Save these files before rerunning. Times are milliseconds. RSS and Wasm linear memory are MiB. Go allocation counts and bytes are per operation. The `wasm-input` row compares whole-response and streamed input in chunks up to 64 KiB on the head build.
+Each invocation prints its own `run-*` directory under `target/bench/` or `target/bench/smoke/`. Read `versions.json` for the resolved tools and `samples.jsonl` for individual measurements, revisions, browser versions and the HTTP requests delivered to Git. The harness writes `summary.md` only after verifying the request sequences and checking for duplicate, missing or mixed-revision samples. Times are milliseconds. RSS and Wasm linear memory are MiB. Go allocation counts and bytes are per operation. The `wasm-input` row compares whole-response and streamed input in chunks up to 64 KiB on the head build.
 
 ## Workloads
 

@@ -347,6 +347,11 @@ assert.equal(first.status, 'rejected');
 assert.ok(first.reason instanceof WebAssembly.CompileError);
 assert.equal(other.status, 'rejected');
 assert.equal(other.reason, first.reason);
+const stale = Buffer.from(bytes);
+const offset = stale.indexOf('remote_pushList');
+assert.ok(offset >= 0);
+stale[offset] = 120;
+await assert.rejects(init({module_or_path: stale}), /missing remote_pushList/);
 const retry = init({module_or_path: bytes});
 assert.notEqual(retry, failure);
 assert.equal(retry, init());
@@ -441,36 +446,42 @@ console.log(JSON.stringify(await probe()));
 			);
 		},
 	);
-	await t.test(
-		'init retries after a cached native module evaluation failure',
-		async () => {
-			await writeFile(
-				join(directory, 'cached-failure.mjs'),
-				`
+	for (const failure of ['evaluation', 'validation']) {
+		await t.test(
+			`init retries after a cached native module ${failure} failure`,
+			async () => {
+				await writeFile(
+					join(directory, 'cached-failure.mjs'),
+					`
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { init } from 'git-remote-refs';
 import { probe } from './consumer.mjs';
-const file = new URL('./source-phase-wasm.js', import.meta.resolve('git-remote-refs'));
+const validation = process.argv[2] === 'validation';
+const file = validation
+  ? new URL(import.meta.resolve('git-remote-refs/wasm'))
+  : new URL('./source-phase-wasm.js', import.meta.resolve('git-remote-refs'));
 const original = await readFile(file);
-await writeFile(file, "throw new Error('module evaluation failed');");
+// An empty Wasm module imports successfully but lacks the streaming exports.
+await writeFile(file, validation ? Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0) : "throw new Error('module evaluation failed');");
 try {
-  await assert.rejects(init(), /module evaluation failed/);
+  await assert.rejects(init(), validation ? /missing remote_pushDiscovery/ : /module evaluation failed/);
 } finally {
   await writeFile(file, original);
 }
 await init();
 console.log(JSON.stringify(await probe()));
 `,
-			);
-			verifyProbe(
-				execFileSync(process.execPath, ['cached-failure.mjs'], {
-					cwd: directory,
-					encoding: 'utf8',
-				}),
-			);
-		},
-	);
+				);
+				verifyProbe(
+					execFileSync(process.execPath, ['cached-failure.mjs', failure], {
+						cwd: directory,
+						encoding: 'utf8',
+					}),
+				);
+			},
+		);
+	}
 	await t.test(
 		'Deno public import initializes without filesystem permissions',
 		async () => {

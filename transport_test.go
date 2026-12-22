@@ -166,3 +166,7 @@ func TestClientsKeepTheirOwnTransportsAndResponseLimits(t *testing.T) {
 		t.Fatalf("transport calls: %d, %d", calls[0].Load(), calls[1].Load())
 	}
 }
+
+func TestListingFailure(t *testing.T) {
+	checkListingFailure(t, NewWithOptions, nil)
+}

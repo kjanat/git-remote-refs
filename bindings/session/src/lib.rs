@@ -75,7 +75,16 @@ impl State {
         let borrowed: Vec<&str> = prefixes.iter().map(String::as_str).collect();
         match self.discovery()? {
             Discovery::V0(list) => {
-                self.list = Some(list.clone().restrict(&borrowed)?);
+                // Keep just the validated coverage. The advertisement owns the entries.
+                self.list = Some(
+                    RefList {
+                        format: list.format,
+                        refs: Default::default(),
+                        unborn: Default::default(),
+                        prefixes: None,
+                    }
+                    .restrict(&borrowed)?,
+                );
                 Ok(None)
             }
             Discovery::V2(capabilities) => {
@@ -116,7 +125,74 @@ impl State {
     }
 
     /// Returns the completed listing until rediscovery or the next listing starts.
-    pub fn list(&self) -> Result<&RefList, Error> {
-        self.list.as_ref().ok_or_else(not_ready)
+    pub fn list(&self) -> Result<List<'_>, Error> {
+        let list = self.list.as_ref().ok_or_else(not_ready)?;
+        Ok(match self.discovery()? {
+            Discovery::V0(ad) if !list.is_complete() => List {
+                source: ad,
+                filter: Some(list),
+            },
+            Discovery::V0(ad) => List::from(ad),
+            Discovery::V2(_) => List::from(list),
+        })
+    }
+}
+
+/// A completed listing backed by a v2 reply or the original v0 advertisement.
+pub struct List<'a> {
+    source: &'a RefList,
+    filter: Option<&'a RefList>,
+}
+
+impl<'a> From<&'a RefList> for List<'a> {
+    fn from(list: &'a RefList) -> Self {
+        Self {
+            source: list,
+            filter: None,
+        }
+    }
+}
+
+impl<'a> List<'a> {
+    pub fn format(&self) -> git::ObjectFormat {
+        self.source.format
+    }
+
+    pub fn prefixes(&self) -> Option<Vec<String>> {
+        self.filter.unwrap_or(self.source).prefixes.clone()
+    }
+
+    // Collect directly into the host representation. Keep the exact iterator
+    // size for v2 and unrestricted listings so they allocate only once.
+    pub fn refs<T: From<&'a git::Ref>, C: FromIterator<(String, T)>>(&self) -> C {
+        let convert = |(name, entry): (&String, &'a git::Ref)| (name.clone(), T::from(entry));
+        let refs = self.source.refs.iter();
+        match self.filter {
+            Some(filter) => refs
+                .filter(|(name, _)| filter.covers(name))
+                .map(convert)
+                .collect(),
+            None => refs.map(convert).collect(),
+        }
+    }
+
+    pub fn unborn<C: FromIterator<(String, String)>>(&self) -> C {
+        self.source
+            .unborn
+            .iter()
+            .filter(|(name, _)| self.filter.is_none_or(|filter| filter.covers(name)))
+            .map(|(name, target)| (name.clone(), target.clone()))
+            .collect()
+    }
+
+    pub fn resolve(&self, name: &str) -> Result<git::Resolution, Error> {
+        // An empty listing with the requested prefixes can establish whether
+        // every candidate is covered before we consult the full advertisement.
+        if let Some(filter) = self.filter
+            && let incomplete @ git::Resolution::Incomplete { .. } = git::resolve(filter, name)?
+        {
+            return Ok(incomplete);
+        }
+        git::resolve(self.source, name)
     }
 }

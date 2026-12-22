@@ -454,6 +454,13 @@ fn protocol_v0_listing_matches_v2() {
     let all = host.list(v2, &[], true);
     assert_eq!(host.list(v0, &[], false), all);
     let heads = host.list(v0, &["refs/heads/"], false);
+    // Both the excluded tag and the included branch exist in the advertisement.
+    host.list(v2, &["refs/heads/"], true);
+    assert_eq!(host.resolve(v0, "v2"), host.resolve(v2, "v2"));
+    assert!(matches!(
+        host.resolve(v0, "v2"),
+        Ok(Resolution::Incomplete(_))
+    ));
     assert_eq!(host.advertisement(v0), Ok(Some(all)));
     assert_eq!(host.refs(v0).unwrap(), heads);
     assert_eq!(
@@ -469,6 +476,18 @@ fn protocol_v0_listing_matches_v2() {
         host.list_request(v0, &["a b".into()]),
         Err(Error::InvalidPrefix)
     );
+    assert_eq!(host.refs(v0).unwrap(), heads);
+    let candidates = git_remote_refs::candidates("v2");
+    let prefixes = candidates.iter().map(String::as_str).collect::<Vec<_>>();
+    assert_eq!(
+        host.list(v0, &prefixes, false),
+        host.list(v2, &prefixes, true)
+    );
+    assert_eq!(host.resolve(v0, "v2"), host.resolve(v2, "v2"));
+    assert!(matches!(
+        host.resolve(v0, "v2"),
+        Ok(Resolution::FoundRef(_))
+    ));
     assert_eq!(
         host.list_request(v2, &["a b".into()]),
         Err(Error::InvalidPrefix)

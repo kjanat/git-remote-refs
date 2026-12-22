@@ -101,8 +101,10 @@ def trial(target, rev, kind, url, port):
         if kind == "trees":
             if out != oid:
                 raise ValueError("unexpected peel target")
-        elif len(out.splitlines()) != 11111 or any(
-            not x.startswith("v1") for x in out.splitlines()
+        elif (
+            set(out.splitlines())
+            != {f"v{i}" for i in range(50000) if str(i).startswith("1")}
+            or len(out.splitlines()) != 11111
         ):
             raise ValueError("unexpected CLI output")
         return {"ms": ms, "rss": rss}

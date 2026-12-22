@@ -21,5 +21,8 @@ remote.acceptList(
 	response.headers.get('content-type'),
 	streaming ? new Uint8Array() : new Uint8Array(await response.arrayBuffer()),
 );
-if (remote.refs().refs.size !== 22222) throw Error('wrong count');
+const { refs } = remote.refs();
+if (refs.size !== 22222 || !refs.has('refs/tags/v1') || !refs.has('refs/tags/v29999') || refs.has('refs/tags/v3')) {
+	throw Error('unexpected Git refs');
+}
 console.log(wasm.memory.buffer.byteLength / 1048576);

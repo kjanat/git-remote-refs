@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -394,5 +395,72 @@ func TestListingRejectsIncompleteAndTrailingPacketsBeforeRetry(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+type listingBody struct {
+	io.Reader
+	closeErr error
+}
+
+func (b listingBody) Close() error { return b.closeErr }
+
+func checkListingFailure(t *testing.T, newClient func(*http.Client, ClientOptions) (*Client, error), unpublished func(*Session) bool) {
+	t.Helper()
+	failure := errors.New("late transport failure")
+	record := func(name string) string {
+		return string(pkt([]byte(strings.Repeat("a", 40) + " refs/heads/" + name + "\n")))
+	}
+	bad := record("old") + string(pkt([]byte("invalid refs/tags/outside\n")))
+	for _, mode := range []string{"close", "read", "limit"} {
+		t.Run(mode, func(t *testing.T) {
+			attempt := 0
+			transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				typ := "application/x-git-upload-pack-advertisement"
+				body := io.NopCloser(strings.NewReader("000eversion 2\n000cls-refs\n0000"))
+				if r.Method == http.MethodPost {
+					typ = resultT
+					attempt++
+					body = io.NopCloser(strings.NewReader(record("retry") + "0000"))
+					if attempt == 1 {
+						switch mode {
+						case "close":
+							body = listingBody{strings.NewReader(record("old") + "0000"), failure}
+						case "read":
+							body = io.NopCloser(io.MultiReader(strings.NewReader(bad), iotest.ErrReader(failure)))
+						case "limit":
+							body = io.NopCloser(strings.NewReader(bad + strings.Repeat("x", 128)))
+						}
+					}
+				}
+				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {typ}}, Body: body, ContentLength: -1, Request: r}, nil
+			})
+			c, err := newClient(&http.Client{Transport: transport}, ClientOptions{MaxResponseBytes: 128})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = c.WithSession(t.Context(), "https://example.com/repo", func(s *Session) error {
+				refs, err := s.ListRefs("refs/heads/")
+				if mode == "limit" {
+					wantCode(t, err, CodeLimitExceeded, 0, "HTTP response exceeds 128 bytes")
+				} else if !errors.Is(err, failure) {
+					t.Fatalf("expected transport error, got %v", err)
+				}
+				if refs != nil || (unpublished != nil && !unpublished(s)) {
+					t.Fatal("failed listing published refs")
+				}
+				refs, err = s.ListRefs("refs/heads/")
+				if err != nil {
+					return err
+				}
+				if len(refs.Refs) != 1 || refs.Refs["refs/heads/retry"].OID != strings.Repeat("a", 40) {
+					t.Fatalf("retry: %v", refs)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

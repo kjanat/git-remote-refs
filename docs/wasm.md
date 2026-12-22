@@ -41,7 +41,7 @@ Every `accept-discovery` call clears the previous format, refs and capabilities 
 
 After discovery, `advertisement()` returns the complete v0 ref list or `none` on v2. Reading it leaves both the current filtered list and any pending listing request intact.
 
-Give each request a single completion callback. For a v2 listing, call `accept-list` exactly once. A timeout reported with status zero and an empty body completes that operation even though the call returns an error. Suppress any later callback for that request, including after a retry starts. Otherwise the late reply can consume the retry’s slot.
+Give each request a single completion callback. For a v2 listing, call `accept-list` exactly once. A timeout reported with status zero and an empty body completes that operation even though the call returns an error. For both discovery and listing, stop chunk delivery before reporting cancellation. Suppress every late push and completion, even after a retry starts. The remote has no request ID. A late chunk can corrupt the new decoder and a late completion can consume the new slot. If callbacks cannot be stopped, discard the remote and retry on a new one.
 
 If you accept a discovery response while a listing is in flight, finish that listing with `accept-list` before starting another. The remote rejects the stale reply. These rules also apply to the JavaScript Wasm binding.
 

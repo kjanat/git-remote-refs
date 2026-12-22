@@ -57,6 +57,13 @@ fn buffered(request: Request) -> Vec<u8> {
     bytes
 }
 
+fn check_refs(list: RefList) {
+    let refs = std::hint::black_box(list).refs;
+    assert_eq!(refs.len(), 22_222);
+    assert!(refs.contains_key("refs/tags/v1") && refs.contains_key("refs/tags/v29999"));
+    assert!(!refs.contains_key("refs/tags/v3"));
+}
+
 fn main() {
     let kind = std::env::args().nth(1).unwrap();
     let ids: Vec<ObjectId> = std::fs::read_to_string("ids")
@@ -90,16 +97,9 @@ fn main() {
         exchange(ad, |b| d.push(b));
         d.finish(&advertisement).unwrap()
     };
-    match discovery {
-        Discovery::V0(list) => {
-            assert_eq!(
-                std::hint::black_box(list.restrict(&prefixes).unwrap())
-                    .refs
-                    .len(),
-                22_222
-            );
-        }
-        Discovery::V2(c) if kind == "trees" => {
+    match (kind.as_str(), discovery) {
+        ("legacy", Discovery::V0(list)) => check_refs(list.restrict(&prefixes).unwrap()),
+        ("trees", Discovery::V2(c)) => {
             let request = r.fetch_request(&c, &ids).unwrap();
             let mut d =
                 FetchDecoder::new(&c, 200, reply.content_type, &ids, Limits::default()).unwrap();
@@ -111,7 +111,7 @@ fn main() {
                     .all(|id| matches!(&objects[id], Object::Tree(t) if t.len() == 10_000))
             );
         }
-        Discovery::V2(c) => {
+        ("refs", Discovery::V2(c)) => {
             let request = r.ls_refs_request(&c, &prefixes).unwrap();
             #[cfg(not(stream))]
             let list = parse_ls_refs(
@@ -129,8 +129,9 @@ fn main() {
                 exchange(request, |b| d.push(b));
                 d.finish(&reply, &prefixes).unwrap()
             };
-            assert_eq!(std::hint::black_box(list).refs.len(), 22_222);
+            check_refs(list);
         }
+        _ => panic!("unexpected Git protocol for {kind}"),
     }
     println!("{}", start.elapsed().as_secs_f64() * 1000.);
 }
