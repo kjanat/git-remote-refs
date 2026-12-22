@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-22
+
 - Add JavaScript `withSession`, `getObjects` and `peelMany` across all entry points. Batches preserve input order, reuse verified objects and recover from filtered pack omissions with up to eight splits per call.
 - Reuse one inflater per Rust pack and resolve delta dependencies with a worklist. Add `parse_fetch_objects` for callers that need one owned object per ID. JavaScript ordered wants now share objects with the decoded map.
 - Stream fetch responses in JavaScript and both Go clients. Rust exposes `FetchDecoder` for incremental input. Results remain private until verification completes.
@@ -99,7 +101,8 @@
 - Support Git protocol v0 and v2, including peeled tags, symbolic refs and unborn refs. Server-side prefix filtering requires protocol v2. Fetching objects requires v2 with shallow fetch.
 - Provide an I/O-free `no_std` Rust API, a Go client without cgo, and JavaScript support for custom fetch implementations, cancellation and standalone browser loading.
 
-[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/kjanat/git-remote-refs/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/kjanat/git-remote-refs/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/kjanat/git-remote-refs/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/kjanat/git-remote-refs/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/kjanat/git-remote-refs/compare/v0.6.0...v0.6.1
