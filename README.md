@@ -79,6 +79,8 @@ go run ./go/examples/resolve ./go/git-remote-refs.wasm kjanat/actionlint@v1.17.1
 
 ## Further reading
 
+Run `mise run bench` on Linux x86-64 to [compare latency and memory across all targets](https://github.com/kjanat/git-remote-refs/blob/master/tests/bench/README.md).
+
 [Git protocol behavior](https://github.com/kjanat/git-remote-refs/blob/master/docs/protocol.md) covers name resolution, server requirements and GitHub’s fork network.
 
 ## License
