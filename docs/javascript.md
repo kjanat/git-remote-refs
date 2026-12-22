@@ -64,9 +64,33 @@ For an exact match, pass the full name to `getRef`. For a short name, `resolve` 
 - `object` gives the full `oid` and matching ref names in `refs`.
 - `not-found` means no ref matched.
 
+## List and fetch in one session
+
+```js
+import { withSession } from 'git-remote-refs';
+
+const repo = 'https://github.com/denoland/setup-deno.git';
+const signal = AbortSignal.timeout(30_000);
+const targets = await withSession(repo, async session => {
+  const { refs } = await session.listRefs(['refs/tags/v1.']);
+  const ids = Array.from(refs.values(), ref => ref.oid);
+  if (!ids.length) return [];
+  const chains = await session.peelMany(ids);
+  return chains.map(({ target }) => target.oid);
+}, { signal });
+```
+
+`withSession(repo, work, options)` discovers the repository once and returns the callback's result. Await one operation at a time. The session expires when the callback exits. Each v2 listing makes a new request. Legacy listings filter the original advertisement locally.
+
+Session methods take the same arguments as the standalone operations after dropping the repository and HTTP options. Pass the prefix array directly to `session.listRefs`. The synchronous helpers `objectFormat()`, `advertisement()` and `candidates(name)` read the negotiated format, the legacy listing (undefined for v2) and the names Git checks, respectively.
+
+Use `getObjects(repo, ids, options)` for exact objects and `peelMany(repo, ids, options)` to follow tags. Both require a nonempty array of full IDs and preserve input order. Duplicate IDs share object instances. Each chain includes its final target and permits at most 16 objects. A failed batch rejects without returning partial results.
+
+Each operation batches distinct missing IDs and reuses verified objects within that call. If a verified pack omits an explicit want, as Git can do with `tree:0`, the client halves the batch and retries. All rounds share eight splits. Missing singletons, HTTP errors and invalid packs fail immediately.
+
 ## HTTP and errors
 
-Each `peel` call reuses verified objects across fetches.
+Each `getObjects`, `peelMany` or `peel` call has its own cache.
 It counts each object once and rejects with `limit-exceeded` above 100,000 objects or an estimated 256 MiB of retained payload.
 The estimate excludes temporary pack decoding buffers and JavaScript collection overhead.
 

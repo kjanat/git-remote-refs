@@ -6,6 +6,14 @@ WebAssembly component. Changes to Rust code or dependencies can affect all
 three packages. The Go module at the repository root implements the protocol in
 Go under `internal/`. Port protocol changes to both implementations.
 
+## Compatibility across implementations
+
+Keep wire bytes, object identity by ID, lookup order, missing-object recovery, error codes and resource limits consistent. Use native types and idioms for ownership, cancellation and errors. Add shared Git cases in `tests/fixture.sh` when a behavior spans implementations. Its `chains` file drives the Rust, JavaScript and both Go clients.
+
+The Go parser distinguishes a flag from an explicitly empty capability value. Keep presence bits where a zero value is meaningful. Signature whitespace excludes vertical tab. Existing repositories with a leading plus on an octal tree mode remain readable. Malformed text uses one replacement per maximal invalid UTF-8 subpart. These behaviors have regression tests.
+
+The component host exercises wacogo and generated bindings. Keep release digest checks, interface validation and invalid-discriminant tests here. The release loader reads once with a size bound and loads the verified bytes. The standalone Go client needs none of these component checks.
+
 ## Local development
 
 From the repository root, install the tools pinned in [mise.toml](../mise.toml)
@@ -30,6 +38,10 @@ npm package, use `mise run jstypes` or `mise run jstest`. For Go, use
 `mise run gotest` or `mise run golint`.
 
 ## Generated files and CI
+
+Edit batch traversal, budgets and split recovery in `internal/smarthttpsession/object_batch.go`. Each Go implementation supplies its own transport, object conversion and payload accounting. Edit shared Go tests and the large-pack benchmark at the repository root. Keep constructor and lifecycle tests in each module's `transport_test.go`.
+
+Run `bash go/sync-shared.sh` after changing shared sources. This also runs during `mise run go:generate`. The generated files keep the modules independently buildable with `GOWORK=off` and avoid requiring a published version of the other module.
 
 `mise run go:generate` uses the prebuilt `wacogo-witgen` binary. Keep its
 version in `mise.toml` aligned with `github.com/kjanat/wacogo` in `go/go.mod`.

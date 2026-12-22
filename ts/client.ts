@@ -5,6 +5,7 @@ import type {
 	GitObject,
 	GitRequest,
 	InitOutput,
+	ObjectFormat,
 	Ref,
 	RefList,
 	Resolution,
@@ -47,12 +48,29 @@ export interface Peeled {
 	target: GitObject;
 }
 
+/** Operations share discovery. Await each operation before starting another. */
+export interface Session {
+	objectFormat(): ObjectFormat;
+	advertisement(): RefList | undefined;
+	candidates(name: string): string[];
+	listRefs(prefixes?: string[]): Promise<RefList>;
+	getRef(name: string): Promise<Ref | undefined>;
+	resolve(name: string): Promise<Resolution>;
+	resolveObject(name: string): Promise<ResolvedObject>;
+	getObject(oid: string): Promise<GitObject>;
+	getObjects(oids: readonly string[]): Promise<GitObject[]>;
+	peel(oid: string): Promise<Peeled>;
+	peelMany(oids: readonly string[]): Promise<Peeled[]>;
+}
+
 export type InitArgument = Parameters<typeof initWasm>[0];
 
 type Reply = [status: number, contentType: string | null, body: Uint8Array];
 type Exchanges = ReturnType<typeof bindRemote<GitRequest, Reply, RefList, Fetched>>;
 
 const MAX_TAG_CHAIN = 16;
+const MAX_BATCH_OBJECTS = 100_000;
+const MAX_BATCH_SPLITS = 8;
 const DEFAULT_MAX_RESPONSE_BYTES = 264 * 1024 * 1024;
 
 // Count variable-length fields across packs. The object cap bounds fixed metadata.
@@ -92,25 +110,100 @@ function payloadBytes(object: GitObject): number {
 	}
 }
 
-export function peelCache(maxObjects = 100_000, maxBytes = 256 * 1024 * 1024) {
+export function peelCache(maxObjects = MAX_BATCH_OBJECTS, maxBytes = 256 * 1024 * 1024) {
 	const objects = new Map<string, GitObject>();
 	let retained = 0;
 	return {
 		get: (oid: string) => objects.get(oid),
+		remaining: () => maxObjects - objects.size,
 		add(pack: ReadonlyMap<string, GitObject>) {
 			for (const [id, entry] of pack) {
 				if (objects.has(id)) continue;
 				const size = payloadBytes(entry);
 				if (objects.size >= maxObjects || size > maxBytes - retained) {
-					throw Object.assign(new Error('limit exceeded: retained tag objects'), {
-						code: 'limit-exceeded',
-					});
+					limit('retained batch objects');
 				}
 				objects.set(id, entry);
 				retained += size;
 			}
 		},
 	};
+}
+
+function limit(detail: string): never {
+	throw Object.assign(new Error(`limit exceeded: ${detail}`), { code: 'limit-exceeded' });
+}
+
+// A single operation owns the cache and split budget across all peel rounds.
+function batch(exchange: Exchanges) {
+	const cache = peelCache();
+	let splits = 0;
+	async function load(ids: string[]): Promise<void> {
+		const pack = await exchange.fetchBatch(ids);
+		if (pack) {
+			cache.add(pack.objects);
+			return;
+		}
+		// A verified tree:0 reply may omit an explicitly wanted tree.
+		if (splits >= MAX_BATCH_SPLITS) limit('batch split limit');
+		splits++;
+		const middle = Math.floor(ids.length / 2);
+		await load(ids.slice(0, middle));
+		await load(ids.slice(middle));
+	}
+	return {
+		async fetch(oids: readonly string[]) {
+			const missing = new Set<string>();
+			for (const oid of oids) {
+				if (!cache.get(oid)) missing.add(oid);
+				if (missing.size > cache.remaining()) limit('batch object count');
+			}
+			if (missing.size) await load([...missing]);
+		},
+		get: cache.get,
+	};
+}
+
+function normalize(oids: readonly string[]) {
+	if (!oids.length) {
+		throw Object.assign(new Error('expected a full hexadecimal object ID'), { code: 'invalid-object-id' });
+	}
+	return oids.map(oid => oid.toLowerCase());
+}
+
+async function fetchObjects(exchange: Exchanges, input: readonly string[]) {
+	const ids = normalize(input);
+	const objects = batch(exchange);
+	await objects.fetch(ids);
+	return ids.map(id => objects.get(id)!);
+}
+
+async function followTags(exchange: Exchanges, input: readonly string[]): Promise<Peeled[]> {
+	const ids = normalize(input);
+	const objects = batch(exchange);
+	const chains = ids.map((): GitObject[] => []);
+	let pending = ids;
+	while (pending.length) {
+		await objects.fetch(pending);
+		pending = [];
+		for (const [index, chain] of chains.entries()) {
+			const last = chain.at(-1);
+			if (last && last.kind !== 'tag') continue;
+			let id = last?.target ?? ids[index]!;
+			for (;;) {
+				const object = objects.get(id);
+				if (!object) {
+					pending.push(id);
+					break;
+				}
+				chain.push(object);
+				if (object.kind !== 'tag') break;
+				if (chain.length >= MAX_TAG_CHAIN) limit(`tag chain longer than ${MAX_TAG_CHAIN} objects`);
+				id = object.target;
+			}
+		}
+	}
+	return chains.map(chain => ({ chain, target: chain.at(-1)! }));
 }
 
 export function createClient(
@@ -224,107 +317,72 @@ export function createClient(
 		}
 	}
 
-	function listRefs(
-		repository: string | URL,
-		options?: ListRefsOptions,
-	): Promise<RefList> {
-		return session(repository, options, (_, exchange) => exchange.list(options?.prefixes ?? []));
-	}
-
-	function getRef(
-		repository: string | URL,
-		name: string,
-		options?: RemoteOptions,
-	): Promise<Ref | undefined> {
-		return session(
-			repository,
-			options,
-			async (_, exchange) => (await exchange.list([name])).refs.get(name),
-		);
-	}
-
-	async function resolveName(
-		remote: Remote,
-		exchange: Exchanges,
-		name: string,
-	): Promise<Resolution> {
+	async function resolveName(remote: Remote, exchange: Exchanges, name: string): Promise<Resolution> {
 		await exchange.list(candidates(name));
 		return remote.resolve(name);
 	}
 
-	function resolve(
+	function withSession<T>(
 		repository: string | URL,
-		name: string,
+		work: (session: Session) => T | Promise<T>,
 		options?: RemoteOptions,
-	): Promise<Resolution> {
-		return session(repository, options, (remote, exchange) => resolveName(remote, exchange, name));
-	}
-
-	/** Resolve a name and fetch its exact object in a single discovery session. */
-	function resolveObject(
-		repository: string | URL,
-		name: string,
-		options?: RemoteOptions,
-	): Promise<ResolvedObject> {
+	): Promise<T> {
 		return session(repository, options, async (remote, exchange) => {
-			const resolution = await resolveName(remote, exchange, name);
-			if (resolution.kind !== 'ref' && resolution.kind !== 'object') {
-				return { resolution, object: undefined };
+			let closed = false;
+			let active: Promise<unknown> | undefined;
+			function check() {
+				if (closed) throw new Error('session has ended');
+				if (active) throw new Error('a session operation is still in flight');
 			}
-			const oid = resolution.kind === 'ref' ? resolution.ref.oid : resolution.oid;
-			const {
-				wanted: [object],
-			} = await exchange.fetch([oid]);
-			return { resolution, object };
-		});
-	}
-
-	function getObject(
-		repository: string | URL,
-		oid: string,
-		options?: RemoteOptions,
-	): Promise<GitObject> {
-		return session(repository, options, async (_, exchange) => {
-			const {
-				wanted: [object],
-			} = await exchange.fetch([oid]);
-			return object;
-		});
-	}
-
-	async function followTags(
-		exchange: Exchanges,
-		oid: string,
-	): Promise<Peeled> {
-		const objects = peelCache();
-		const chain: GitObject[] = [];
-		while (chain.length < MAX_TAG_CHAIN) {
-			let object = objects.get(oid);
-			if (!object) {
-				const pack = await exchange.fetch([oid]);
-				objects.add(pack.objects);
-				object = pack.wanted[0];
+			async function run<R>(operation: () => Promise<R>): Promise<R> {
+				check();
+				try {
+					const pending = Promise.resolve().then(operation);
+					active = pending;
+					return await pending;
+				} finally {
+					active = undefined;
+				}
 			}
-			chain.push(object);
-			if (object.kind !== 'tag') return { chain, target: object };
-			oid = object.target;
-		}
-		throw Object.assign(
-			new Error(
-				`limit exceeded: tag chain longer than ${MAX_TAG_CHAIN} objects`,
-			),
-			{
-				code: 'limit-exceeded',
-			},
-		);
-	}
-
-	function peel(
-		repository: string | URL,
-		oid: string,
-		options?: RemoteOptions,
-	): Promise<Peeled> {
-		return session(repository, options, (_, exchange) => followTags(exchange, oid));
+			const api: Session = {
+				objectFormat() {
+					check();
+					return remote.objectFormat();
+				},
+				advertisement() {
+					check();
+					return remote.advertisement();
+				},
+				candidates(name) {
+					check();
+					return candidates(name);
+				},
+				listRefs: (prefixes = []) => run(() => exchange.list(prefixes)),
+				getRef: name => run(async () => (await exchange.list([name])).refs.get(name)),
+				resolve: name => run(() => resolveName(remote, exchange, name)),
+				resolveObject: name => run(async () => {
+					const resolution = await resolveName(remote, exchange, name);
+					const oid = resolution.kind === 'ref'
+						? resolution.ref.oid
+						: resolution.kind === 'object'
+						? resolution.oid
+						: undefined;
+					const object = oid ? (await exchange.fetch([oid])).wanted[0] : undefined;
+					return { resolution, object };
+				}),
+				getObjects: ids => run(() => fetchObjects(exchange, ids)),
+				getObject: id => run(async () => (await exchange.fetch([id])).wanted[0]),
+				peelMany: ids => run(() => followTags(exchange, ids)),
+				peel: async id => (await api.peelMany([id]))[0]!,
+			};
+			try {
+				return await work(api);
+			} finally {
+				closed = true;
+				// A callback may exit while an operation still owns the Wasm remote.
+				if (active) await active;
+			}
+		});
 	}
 
 	function lookup<T>(
@@ -349,18 +407,28 @@ export function createClient(
 			} else {
 				resolution = await resolveName(remote, exchange, name);
 			}
-			return use(resolution, (oid) => followTags(exchange, oid));
+			return use(resolution, async oid => (await followTags(exchange, [oid]))[0]!);
 		});
 	}
 
 	return {
 		init,
-		listRefs,
-		getRef,
-		resolve,
-		resolveObject,
-		getObject,
-		peel,
+		withSession,
+		listRefs: (repo: string | URL, options?: ListRefsOptions) =>
+			withSession(repo, s => s.listRefs(options?.prefixes), options),
+		getRef: (repo: string | URL, name: string, options?: RemoteOptions) =>
+			withSession(repo, s => s.getRef(name), options),
+		resolve: (repo: string | URL, name: string, options?: RemoteOptions) =>
+			withSession(repo, s => s.resolve(name), options),
+		resolveObject: (repo: string | URL, name: string, options?: RemoteOptions) =>
+			withSession(repo, s => s.resolveObject(name), options),
+		getObject: (repo: string | URL, oid: string, options?: RemoteOptions) =>
+			withSession(repo, s => s.getObject(oid), options),
+		getObjects: (repo: string | URL, ids: readonly string[], options?: RemoteOptions) =>
+			withSession(repo, s => s.getObjects(ids), options),
+		peel: (repo: string | URL, oid: string, options?: RemoteOptions) => withSession(repo, s => s.peel(oid), options),
+		peelMany: (repo: string | URL, ids: readonly string[], options?: RemoteOptions) =>
+			withSession(repo, s => s.peelMany(ids), options),
 		lookup,
 	};
 }

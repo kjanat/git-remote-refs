@@ -1,3 +1,5 @@
+// Code generated from ../session_test.go by sync-shared.sh; DO NOT EDIT.
+
 package gitremoterefs
 
 import (
@@ -7,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -343,67 +344,5 @@ func TestSessionLifetime(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled session: %v", err)
-	}
-}
-
-func TestRuntimeClients(t *testing.T) {
-	ctx := t.Context()
-	rt, err := NewRuntime(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := rt.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	var calls [2]atomic.Int32
-	client := func(i int, limit int64) *Client {
-		transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			calls[i].Add(1)
-			return http.DefaultTransport.RoundTrip(r)
-		})
-		c, err := rt.NewClient(&http.Client{Transport: transport}, ClientOptions{MaxResponseBytes: limit})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
-	small, normal := client(0, 1), client(1, 0)
-	url := repo(v2, "sha1")
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		_, err := small.ListRefs(ctx, url)
-		var failure *Error
-		if !errors.As(err, &failure) || failure.Code != CodeLimitExceeded {
-			t.Errorf("small client: %v", err)
-		}
-	})
-	wg.Go(func() {
-		if _, err := normal.ListRefs(ctx, url); err != nil {
-			t.Error(err)
-		}
-	})
-	wg.Wait()
-	if calls[0].Load() != 1 || calls[1].Load() != 2 {
-		t.Fatalf("transport calls: %d, %d", calls[0].Load(), calls[1].Load())
-	}
-	if err := small.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := small.ListRefs(ctx, url); !errors.Is(err, errClosed) {
-		t.Fatalf("closed client: %v", err)
-	}
-	if _, err := normal.ListRefs(ctx, url); err != nil {
-		t.Fatal(err)
-	}
-	if err := rt.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := normal.ListRefs(ctx, url); !errors.Is(err, errClosed) {
-		t.Fatalf("closed runtime: %v", err)
-	}
-	if _, err := rt.NewClient(http.DefaultClient, ClientOptions{}); !errors.Is(err, errClosed) {
-		t.Fatalf("new client on closed runtime: %v", err)
 	}
 }

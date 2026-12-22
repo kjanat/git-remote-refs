@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +11,19 @@ import { deflateSync } from 'node:zlib';
 import { peelCache } from './client.ts';
 import { bindRemote } from './host.ts';
 import type { GitObject, RemoteOptions } from './index.ts';
-import { getObject, getRef, init, listRefs, parseAdvertisement, peel, resolve, resolveObject } from './index.ts';
+import {
+	getObject,
+	getObjects,
+	getRef,
+	init,
+	listRefs,
+	parseAdvertisement,
+	peel,
+	peelMany,
+	resolve,
+	resolveObject,
+	withSession,
+} from './index.ts';
 
 type Fetch = NonNullable<RemoteOptions['fetch']>;
 
@@ -1082,4 +1095,120 @@ test('CLI advertises only the completion flag and keeps the legacy command worki
 	assert.doesNotMatch(zsh, /git-remote-refs completions zsh/);
 	assert.equal(run('completions', 'zsh'), zsh);
 	assert.equal(run('--completions'), zsh);
+});
+
+test('shared tag chains', async () => {
+	for (const line of readFileSync(root + '/chains', 'utf8').trim().split('\n')) {
+		const [name, ...revisions] = line.split(' ');
+		assert(name);
+		const ids = revisions.map(r => rev(name, r));
+		const [result] = await peelMany(repo(name), [ids[0]!], { fetch });
+		assert.deepEqual(result?.chain.map(obj => obj.oid), ids, line);
+	}
+});
+
+test('session shares discovery, rejects overlap and expires after callback', async () => {
+	let discoveries = 0;
+	const saved = await withSession(repo('sha256'), async s => {
+		assert.equal(s.objectFormat(), 'sha256');
+		assert.equal(s.advertisement(), undefined);
+		assert(s.candidates('main').includes('refs/heads/main'));
+		const listing = s.listRefs();
+		await assert.rejects(s.getRef('HEAD'), /in flight/);
+		const head = (await listing).refs.get('HEAD')!;
+		assert.deepEqual(await s.getRef('HEAD'), head);
+		const objects = await s.getObjects([head.oid, head.oid.toUpperCase()]);
+		assert.equal(objects.length, 2);
+		assert.equal(objects[0], objects[1]);
+		const [outer, inner] = await s.peelMany([rev('sha256', 'nested'), rev('sha256', 'annotated')]);
+		assert.equal(outer?.chain[1], inner?.chain[0]);
+		assert.equal(outer?.target, inner?.target);
+		return s;
+	}, {
+		fetch(url, init) {
+			if (init.method === 'GET') discoveries++;
+			return fetch(url, init);
+		},
+	});
+	assert.equal(discoveries, 1);
+	await assert.rejects(saved.listRefs(), /ended/);
+	assert.throws(() => saved.objectFormat(), /ended/);
+	await withSession(repo('sha1'), s => {
+		assert.equal(s.advertisement()?.refs.get('HEAD')?.oid, rev('sha1', 'main'));
+	}, { fetch: backend({ v2: false }) });
+});
+
+test('batch recovery splits verified omissions only and stops after eight splits', async () => {
+	const main = rev('sha1', 'main');
+	const tree = rev('sha1', 'tree');
+	const response = await getObjects(repo('sha1'), [main, tree, main], { fetch });
+	assert.deepEqual(response.map(o => o.oid), [main, tree, main]);
+	assert.equal(response[0], response[2]);
+	await assert.rejects(getObjects(repo('sha1'), [], { fetch }), { code: 'invalid-object-id' });
+	let posts = 0;
+	const transport = Object.assign(new Error('transport'), { code: 'missing-object' });
+	await assert.rejects(
+		getObjects(repo('sha1'), [main, tree], {
+			fetch(url, init) {
+				if (init.method !== 'POST') return fetch(url, init);
+				posts++;
+				throw transport;
+			},
+		}),
+		transport,
+	);
+	assert.equal(posts, 1);
+	posts = 0;
+	const ids = Array.from({ length: 512 }, (_, i) => i.toString(16).padStart(40, '0'));
+	await assert.rejects(
+		getObjects(repo('sha1'), ids, {
+			fetch(url, init) {
+				if (init.method !== 'POST') return fetch(url, init);
+				posts++;
+				// Ask Git for a valid pack containing only an unrelated commit.
+				return fetch(url, {
+					...init,
+					body: new TextEncoder().encode(
+						new TextDecoder().decode(bytes(init.body)).replace(/0032want [0-9a-f]{40}\n/g, '0032want ' + main + '\n'),
+					),
+				});
+			},
+		}),
+		{ code: 'limit-exceeded', message: 'limit exceeded: batch split limit' },
+	);
+	assert.equal(posts, 9);
+});
+
+test('Wasm ordered wants reference the decoded map, including duplicate blobs', async () => {
+	await init();
+	const { Remote } = await import('./wasm/git_remote_refs_wasm.js');
+	const remote = new Remote(repo('sha1'));
+	const oid = rev('sha1', 'main:file');
+	const wants = [oid, oid.toUpperCase()];
+	try {
+		const request = remote.discoveryRequest();
+		const discovery = await fetch(request.url, { method: request.method, headers: request.headers });
+		remote.acceptDiscovery(
+			discovery.status,
+			discovery.headers.get('content-type'),
+			new Uint8Array(await discovery.arrayBuffer()),
+		);
+		const post = remote.fetchRequest(wants);
+		const reply = await fetch(post.url, {
+			method: post.method,
+			headers: post.headers,
+			body: new Uint8Array(post.body!),
+		});
+		const pack = remote.acceptFetch(
+			reply.status,
+			reply.headers.get('content-type'),
+			new Uint8Array(await reply.arrayBuffer()),
+			wants,
+		);
+		assert.equal(pack.wanted[0].kind, 'blob');
+		assert.equal(pack.wanted[0], pack.objects.get(oid));
+		assert.equal(pack.wanted[1], pack.wanted[0]);
+	} finally {
+		remote.free();
+	}
 });

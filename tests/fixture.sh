@@ -75,3 +75,14 @@ for n in $(seq 1 16); do
 done
 git init --quiet --bare --object-format=sha1 --initial-branch=main "$root/deep.git"
 git -C "$deep" push --quiet --mirror "$root/deep.git"
+
+# Shared conformance cases. Each line gives the repository and the exact
+# chain of revisions from the first want through the final non-tag object.
+cat >"$root/chains" <<'CASES'
+sha1 nested annotated main
+sha256 nested annotated main
+sha1 tree-tag tree
+sha256 tree-tag tree
+nofilter main:file
+deep t2 t1 t0 main
+CASES

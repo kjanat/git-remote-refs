@@ -7,6 +7,8 @@
 
 Look up branches and tags, follow annotated tags and fetch individual Git objects over smart HTTP without cloning a repository. A Rust core powers the crate, the npm package and the WebAssembly component. The Go module implements the same protocol in Go.
 
+For Go applications, start with the standard-library client at the repository root. We also maintain the [Go component host](https://github.com/kjanat/git-remote-refs/blob/master/docs/wasm.md) as a working example and integration test for wacogo. The npm CLI exercises DreamCLI against the same Git operations. Both integrations are intentional parts of the project.
+
 ## Rust
 
 Use the [Rust crate](https://github.com/kjanat/git-remote-refs/blob/master/docs/rust.md) to read a saved Git v0 `info/refs` response and find the target of an annotated tag offline.

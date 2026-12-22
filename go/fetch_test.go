@@ -1,3 +1,5 @@
+// Code generated from ../fetch_test.go by sync-shared.sh; DO NOT EDIT.
+
 package gitremoterefs
 
 import (
@@ -99,47 +101,6 @@ func TestPeelManyReusesObjectsAcrossRounds(t *testing.T) {
 	}
 }
 
-func TestBatchRetainedBytesAcrossPacks(t *testing.T) {
-	file := rev(t, "sha1", "main:file") // "one\n"
-	empty := rev(t, "sha1", "main:empty")
-	more := rev(t, "sha1", "main:numbers")
-	withExtra := fetchStep{[]string{empty}, exactPack(t, "sha1", empty, file)}
-	server := expectFetches(t,
-		fetchStep{[]string{file}, exactPack(t, "sha1", file)},
-		withExtra,
-		fetchStep{[]string{more}, exactPack(t, "sha1", more)},
-		withExtra,
-	)
-	err := shared.WithSession(t.Context(), repo(server, "sha1"), func(s *Session) error {
-		// Start close to the limit so the test only needs small, real packs.
-		b := objectBatch{objects: make(map[string]Object), retainedBytes: maxBatchBytes - 4}
-		if err := b.fetch(s, []string{file}); err != nil {
-			return err
-		}
-		original := b.objects[file]
-		if err := b.fetch(s, []string{empty}); err != nil {
-			return err
-		}
-		if b.retainedBytes != maxBatchBytes || b.objects[file] != original {
-			t.Fatal("duplicate blob was charged or replaced")
-		}
-		wantCode(t, b.fetch(s, []string{more}), CodeLimitExceeded, 0, "batch object bytes")
-		if b.objects[more] != nil || b.retainedBytes != maxBatchBytes {
-			t.Fatal("retained an over-budget wanted blob")
-		}
-
-		b = objectBatch{objects: make(map[string]Object), retainedBytes: maxBatchBytes - 3}
-		wantCode(t, b.fetch(s, []string{empty}), CodeLimitExceeded, 0, "batch object bytes")
-		if b.objects[file] != nil || b.retainedBytes != maxBatchBytes-3 {
-			t.Fatal("retained an over-budget extra blob")
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestGetObjectsRecoversOnlyIncompletePacks(t *testing.T) {
 	main, tree := rev(t, "sha1", "main"), rev(t, "sha1", "tree")
 	both := []string{main, tree}
@@ -206,7 +167,7 @@ func TestPeelManySharesSplitBudgetAcrossRounds(t *testing.T) {
 }
 
 func TestGetObjectsLimitsDistinctWantsBeforeFetch(t *testing.T) {
-	ids := make([]string, maxBatchObjects+1)
+	ids := make([]string, 100_000+1)
 	for i := range ids {
 		ids[i] = fmt.Sprintf("%040x", i+1)
 	}
@@ -214,5 +175,28 @@ func TestGetObjectsLimitsDistinctWantsBeforeFetch(t *testing.T) {
 	wantCode(t, err, CodeLimitExceeded, 0, "batch object count")
 	if objects != nil {
 		t.Fatalf("partial results: %v", objects)
+	}
+}
+
+func TestSharedTagChains(t *testing.T) {
+	cases, err := os.ReadFile(filepath.Join(root, "chains"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(cases)) {
+		fields := strings.Fields(line)
+		name, revisions := fields[0], fields[1:]
+		result, err := shared.Peel(t.Context(), repo(v2, name), rev(t, name, revisions[0]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Chain) != len(revisions) {
+			t.Fatalf("%s: got %d links", line, len(result.Chain))
+		}
+		for i, revision := range revisions {
+			if result.Chain[i].ObjectID() != rev(t, name, revision) {
+				t.Fatalf("%s: wrong object at %d", line, i)
+			}
+		}
 	}
 }

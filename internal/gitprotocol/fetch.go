@@ -63,6 +63,10 @@ func (remote *Remote) FetchRequest(capabilities Capabilities, wants []ObjectID) 
 }
 
 func extractPackfile(body []byte) ([]byte, error) {
+	return extractPackInto(body, nil)
+}
+
+func extractPackInto(body, dst []byte) ([]byte, error) {
 	reader := newPacketReader(body)
 	for {
 		header, err := reader.read()
@@ -85,7 +89,7 @@ func extractPackfile(body []byte) ([]byte, error) {
 			}
 			continue
 		}
-		return readSidebandPack(reader)
+		return readSidebandPack(reader, dst)
 	}
 }
 
@@ -104,8 +108,7 @@ func skipResponseSection(reader *packetReader) error {
 	}
 }
 
-func readSidebandPack(reader *packetReader) ([]byte, error) {
-	var pack []byte
+func readSidebandPack(reader *packetReader, pack []byte) ([]byte, error) {
 	for {
 		next, err := reader.read()
 		if err != nil {
@@ -136,6 +139,10 @@ func readSidebandPack(reader *packetReader) ([]byte, error) {
 }
 
 func ParseFetch(ctx context.Context, capabilities Capabilities, response HTTPResponse, wants []ObjectID, limits Limits) (Fetched, error) {
+	return parseFetch(ctx, capabilities, response, wants, limits, nil)
+}
+
+func parseFetch(ctx context.Context, capabilities Capabilities, response HTTPResponse, wants []ObjectID, limits Limits, dst []byte) (Fetched, error) {
 	body, err := successfulResponseBody(response, resultContentType)
 	if err != nil {
 		return Fetched{}, err
@@ -146,7 +153,7 @@ func ParseFetch(ctx context.Context, capabilities Capabilities, response HTTPRes
 		return Fetched{}, err
 	}
 	format := capabilities.ObjectFormat()
-	pack, err := extractPackfile(body)
+	pack, err := extractPackInto(body, dst)
 	if err != nil {
 		return Fetched{}, err
 	}

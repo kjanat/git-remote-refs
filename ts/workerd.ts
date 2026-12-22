@@ -17,6 +17,7 @@ export type {
 	RemoteOptions,
 	Resolution,
 	ResolvedObject,
+	Session,
 	Signature,
 	TreeEntry,
 } from './client.ts';
@@ -24,6 +25,9 @@ export { parseAdvertisement } from './client.ts';
 
 export const {
 	init,
+	withSession,
+	getObjects,
+	peelMany,
 	listRefs,
 	getRef,
 	resolve,

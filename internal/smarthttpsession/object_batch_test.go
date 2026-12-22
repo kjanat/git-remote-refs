@@ -117,7 +117,7 @@ func TestObjectBatchChargesEachRetainedObjectOnceAcrossPacks(t *testing.T) {
 	)
 
 	batch := newObjectBatch()
-	batch.retainedBytes = MaximumBatchRetainedBytes - int64(len(file))
+	batch.retainedBytes = maxBatchBytes - int64(len(file))
 	if err := batch.fetch(session, []string{fileID}); err != nil {
 		t.Fatal(err)
 	}
@@ -125,18 +125,18 @@ func TestObjectBatchChargesEachRetainedObjectOnceAcrossPacks(t *testing.T) {
 	if err := batch.fetch(session, []string{emptyID}); err != nil {
 		t.Fatal(err)
 	}
-	if batch.retainedBytes != MaximumBatchRetainedBytes || batch.objects[fileID] != original {
+	if batch.retainedBytes != maxBatchBytes || batch.objects[fileID] != original {
 		t.Fatal("duplicate blob was charged or replaced")
 	}
 	requireLimitExceeded(t, batch.fetch(session, []string{moreID}), "batch object bytes")
-	if batch.objects[moreID] != nil || batch.retainedBytes != MaximumBatchRetainedBytes {
+	if batch.objects[moreID] != nil || batch.retainedBytes != maxBatchBytes {
 		t.Fatal("retained an over-budget wanted blob")
 	}
 
 	batch = newObjectBatch()
-	batch.retainedBytes = MaximumBatchRetainedBytes - int64(len(file)) + 1
+	batch.retainedBytes = maxBatchBytes - int64(len(file)) + 1
 	requireLimitExceeded(t, batch.fetch(session, []string{emptyID}), "batch object bytes")
-	if batch.objects[fileID] != nil || batch.retainedBytes != MaximumBatchRetainedBytes-int64(len(file))+1 {
+	if batch.objects[fileID] != nil || batch.retainedBytes != maxBatchBytes-int64(len(file))+1 {
 		t.Fatal("retained an over-budget extra blob")
 	}
 }

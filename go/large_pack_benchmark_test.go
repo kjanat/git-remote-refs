@@ -1,3 +1,5 @@
+// Code generated from ../large_pack_benchmark_test.go by sync-shared.sh; DO NOT EDIT.
+
 package gitremoterefs
 
 import (

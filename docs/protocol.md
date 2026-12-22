@@ -40,3 +40,9 @@ A full hexadecimal ID in the repository’s object format (SHA-1 or SHA-256) res
 A lightweight tag points directly to its target. An annotated tag has its own object ID. When the server advertises a peeled ID, it identifies the final target after following the tag chain. The target can be a commit, tree or blob. Fetch the object to check its type.
 
 GitHub can serve an object that exists only in another fork of the repository. To establish that a commit belongs to a particular branch or tag, check whether its history reaches that commit.
+
+## Response memory
+
+The HTTP limit applies to each response. A client can hold compressed bytes, inflated objects and retained results at the same time. Native Go compacts sideband data into the consumed portion of the HTTP buffer. The standalone parser preserves its caller's input. Rust moves decoded blobs into the object map, and JavaScript shares each wanted object with that map. The component's WIT result still represents ordered wants and the complete map as separate values.
+
+Hosts still buffer each bounded response. Incremental HTTP decoding would require a chunked interface to both Wasm bindings and state across packet boundaries. It would also need to withhold results until the pack checksum, trailer and all requested IDs are verified. Set a smaller response limit for constrained hosts and use smaller batches to reduce peak memory.

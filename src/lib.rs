@@ -21,6 +21,7 @@ pub use discovery::parse_discovery;
 pub use error::Error;
 pub use fetch::Fetched;
 pub use fetch::parse_fetch;
+pub use fetch::parse_fetch_objects;
 pub use http::Method;
 pub use http::Remote;
 pub use http::Request;

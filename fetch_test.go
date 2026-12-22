@@ -13,8 +13,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/kjanat/git-remote-refs/internal/smarthttpsession"
 )
 
 // Have Git pack exactly the specified objects, without their tag targets.
@@ -167,7 +165,7 @@ func TestPeelManySharesSplitBudgetAcrossRounds(t *testing.T) {
 }
 
 func TestGetObjectsLimitsDistinctWantsBeforeFetch(t *testing.T) {
-	ids := make([]string, smarthttpsession.MaximumBatchObjectCount+1)
+	ids := make([]string, 100_000+1)
 	for i := range ids {
 		ids[i] = fmt.Sprintf("%040x", i+1)
 	}
@@ -175,5 +173,28 @@ func TestGetObjectsLimitsDistinctWantsBeforeFetch(t *testing.T) {
 	wantCode(t, err, CodeLimitExceeded, 0, "batch object count")
 	if objects != nil {
 		t.Fatalf("partial results: %v", objects)
+	}
+}
+
+func TestSharedTagChains(t *testing.T) {
+	cases, err := os.ReadFile(filepath.Join(root, "chains"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(cases)) {
+		fields := strings.Fields(line)
+		name, revisions := fields[0], fields[1:]
+		result, err := shared.Peel(t.Context(), repo(v2, name), rev(t, name, revisions[0]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Chain) != len(revisions) {
+			t.Fatalf("%s: got %d links", line, len(result.Chain))
+		}
+		for i, revision := range revisions {
+			if result.Chain[i].ObjectID() != rev(t, name, revision) {
+				t.Fatalf("%s: wrong object at %d", line, i)
+			}
+		}
 	}
 }
