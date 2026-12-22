@@ -25,6 +25,7 @@ use git_remote_refs as git;
 use git_remote_refs::Discovery;
 use git_remote_refs::Limits;
 use git_remote_refs::ObjectId;
+use git_remote_refs_session::List;
 use git_remote_refs_session::State;
 use std::cell::RefCell;
 
@@ -86,18 +87,20 @@ impl From<&git::Ref> for GitRef {
 
 impl From<&git::RefList> for RefList {
     fn from(list: &git::RefList) -> Self {
+        List::from(list).into()
+    }
+}
+
+impl From<List<'_>> for RefList {
+    fn from(list: List<'_>) -> Self {
         Self {
-            object_format: match list.format {
+            object_format: match list.format() {
                 git::ObjectFormat::Sha1 => ObjectFormat::Sha1,
                 git::ObjectFormat::Sha256 => ObjectFormat::Sha256,
             },
-            refs: list
-                .refs
-                .iter()
-                .map(|(name, entry)| (name.clone(), entry.into()))
-                .collect(),
-            unborn: list.unborn.clone().into_iter().collect(),
-            prefixes: list.prefixes.clone(),
+            refs: list.refs(),
+            unborn: list.unborn(),
+            prefixes: list.prefixes(),
         }
     }
 }
@@ -296,7 +299,7 @@ impl GuestRemote for Remote {
     }
 
     fn resolve(&self, name: String) -> Result<Resolution, Error> {
-        Ok(git::resolve(self.state.borrow().list()?, &name)?.into())
+        Ok(self.state.borrow().list()?.resolve(&name)?.into())
     }
 
     fn fetch_request(&self, oids: Vec<String>) -> Result<Request, Error> {

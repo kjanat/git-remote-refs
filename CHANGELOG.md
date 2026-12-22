@@ -2,9 +2,8 @@
 
 ## [Unreleased]
 
-- Copy only matching refs when filtering legacy advertisements in both Wasm bindings.
+- Reduce peak memory in the Go Wasm client when filtering refs from legacy Git servers.
 - Reject Wasm modules missing the streaming exports during JavaScript initialization so callers can retry with a matching module.
-- Keep benchmark runs separate and verify Git requests, ref names and sample completeness before reporting results.
 
 ## [0.9.0] - 2026-12-22
 
