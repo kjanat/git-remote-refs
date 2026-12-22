@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -343,40 +342,5 @@ func TestSessionLifetime(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled session: %v", err)
-	}
-}
-
-func TestClientsKeepTheirOwnTransportsAndResponseLimits(t *testing.T) {
-	ctx := t.Context()
-	var calls [2]atomic.Int32
-	client := func(i int, limit int64) *Client {
-		transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			calls[i].Add(1)
-			return http.DefaultTransport.RoundTrip(r)
-		})
-		c, err := NewWithOptions(&http.Client{Transport: transport}, ClientOptions{MaxResponseBytes: limit})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
-	small, normal := client(0, 1), client(1, 0)
-	url := repo(v2, "sha1")
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		_, err := small.ListRefs(ctx, url)
-		var failure *Error
-		if !errors.As(err, &failure) || failure.Code != CodeLimitExceeded {
-			t.Errorf("small client: %v", err)
-		}
-	})
-	wg.Go(func() {
-		if _, err := normal.ListRefs(ctx, url); err != nil {
-			t.Error(err)
-		}
-	})
-	wg.Wait()
-	if calls[0].Load() != 1 || calls[1].Load() != 2 {
-		t.Fatalf("transport calls: %d, %d", calls[0].Load(), calls[1].Load())
 	}
 }

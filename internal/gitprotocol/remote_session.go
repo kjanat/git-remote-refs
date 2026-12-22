@@ -5,25 +5,20 @@ import (
 	"slices"
 )
 
-type listingSlot interface{ sealedListingSlot() }
+type listingState uint8
 
-type listingIdle struct{}
-
-type listingPending struct {
-	prefixes []string
-}
-
-type listingStale struct{}
-
-func (listingIdle) sealedListingSlot()    {}
-func (listingPending) sealedListingSlot() {}
-func (listingStale) sealedListingSlot()   {}
+const (
+	listingIdle listingState = iota
+	listingPending
+	listingStale
+)
 
 type RemoteSession struct {
 	remote    *Remote
 	discovery Discovery
-	list      OptionalValue[RefList]
-	listing   listingSlot
+	list      *RefList
+	listing   listingState
+	prefixes  []string
 }
 
 func NewRemoteSession(url string) (*RemoteSession, error) {
@@ -31,7 +26,7 @@ func NewRemoteSession(url string) (*RemoteSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &RemoteSession{remote: remote, listing: listingIdle{}}, nil
+	return &RemoteSession{remote: remote}, nil
 }
 
 func discoveryNotCompleted() *Error { return protocolViolation("discovery has not completed") }
@@ -41,9 +36,10 @@ func (session *RemoteSession) DiscoveryRequest() HTTPRequest {
 }
 
 func (session *RemoteSession) AcceptDiscovery(response HTTPResponse) error {
-	session.list = OptionalValue[RefList]{}
-	if _, pending := session.listing.(listingPending); pending {
-		session.listing = listingStale{}
+	session.list = nil
+	if session.listing == listingPending {
+		session.listing = listingStale
+		session.prefixes = nil
 	}
 	session.discovery = nil
 	discovery, err := ParseDiscovery(response)
@@ -103,18 +99,19 @@ func (session *RemoteSession) ListRequest(prefixes []string) (OptionalValue[HTTP
 		if err != nil {
 			return OptionalValue[HTTPRequest]{}, err
 		}
-		session.list = SomeValue(restricted)
+		session.list = &restricted
 		return OptionalValue[HTTPRequest]{}, nil
 	case ProtocolV2Discovery:
-		if _, idle := session.listing.(listingIdle); !idle {
+		if session.listing != listingIdle {
 			return OptionalValue[HTTPRequest]{}, protocolViolation("a ref listing reply is still outstanding")
 		}
 		request, err := session.remote.LsRefsRequest(discovered.Capabilities, prefixes)
 		if err != nil {
 			return OptionalValue[HTTPRequest]{}, err
 		}
-		session.list = OptionalValue[RefList]{}
-		session.listing = listingPending{prefixes: slices.Clone(prefixes)}
+		session.list = nil
+		session.listing = listingPending
+		session.prefixes = slices.Clone(prefixes)
 		return SomeValue(request), nil
 	default:
 		return OptionalValue[HTTPRequest]{}, discoveryNotCompleted()
@@ -122,35 +119,31 @@ func (session *RemoteSession) ListRequest(prefixes []string) (OptionalValue[HTTP
 }
 
 func (session *RemoteSession) AcceptList(response HTTPResponse) error {
-	slot := session.listing
-	session.listing = listingIdle{}
+	slot, prefixes := session.listing, session.prefixes
+	session.listing, session.prefixes = listingIdle, nil
 	capabilities, err := session.protocolV2Capabilities()
 	if err != nil {
 		return err
 	}
-	var prefixes []string
-	switch current := slot.(type) {
-	case listingPending:
-		prefixes = current.prefixes
+	switch slot {
 	case listingStale:
 		return protocolViolation("ref listing predates rediscovery")
-	default:
+	case listingIdle:
 		return protocolViolation("no ref listing request is pending")
 	}
 	list, err := ParseLsRefs(capabilities, response, prefixes)
 	if err != nil {
 		return err
 	}
-	session.list = SomeValue(list)
+	session.list = &list
 	return nil
 }
 
 func (session *RemoteSession) Refs() (RefList, error) {
-	list, completed := session.list.Get()
-	if !completed {
+	if session.list == nil {
 		return RefList{}, discoveryNotCompleted()
 	}
-	return list, nil
+	return *session.list, nil
 }
 
 func (session *RemoteSession) Resolve(name string) (Resolution, error) {
@@ -188,6 +181,8 @@ func (session *RemoteSession) FetchRequest(oids []string) (HTTPRequest, error) {
 	return session.remote.FetchRequest(capabilities, wants)
 }
 
+// AcceptFetch consumes the response body. Sideband payloads compact into
+// already-read bytes, so the write cursor never overtakes the packet reader.
 func (session *RemoteSession) AcceptFetch(ctx context.Context, response HTTPResponse, oids []string) (Fetched, error) {
 	wants, err := parseWantedObjectIDs(oids)
 	if err != nil {
@@ -197,7 +192,7 @@ func (session *RemoteSession) AcceptFetch(ctx context.Context, response HTTPResp
 	if err != nil {
 		return Fetched{}, err
 	}
-	return ParseFetch(ctx, capabilities, response, wants, DefaultLimits())
+	return parseFetch(ctx, capabilities, response, wants, DefaultLimits(), response.Body[:0])
 }
 
 func CandidatesForName(name string) ([]string, error) {

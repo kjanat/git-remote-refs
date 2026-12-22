@@ -161,26 +161,6 @@ func embeddedObjectID(format ObjectFormat, value []byte) (ObjectID, error) {
 	return id, nil
 }
 
-func isRustASCIIWhitespace(character byte) bool {
-	switch character {
-	case ' ', '\t', '\n', '\f', '\r':
-		return true
-	default:
-		return false
-	}
-}
-
-func trimRustASCIIWhitespace(data []byte) []byte {
-	start, end := 0, len(data)
-	for start < end && isRustASCIIWhitespace(data[start]) {
-		start++
-	}
-	for end > start && isRustASCIIWhitespace(data[end-1]) {
-		end--
-	}
-	return data[start:end]
-}
-
 func parseSignature(value []byte) (Signature, error) {
 	invalidSignature := protocolViolation("invalid signature")
 	open := bytes.IndexByte(value, '<')
@@ -193,7 +173,7 @@ func parseSignature(value []byte) (Signature, error) {
 	}
 	closing := open + closeOffset
 	name, _ := bytes.CutSuffix(value[:open], []byte(" "))
-	parts := bytes.SplitN(trimRustASCIIWhitespace(value[closing+1:]), []byte(" "), 3)
+	parts := bytes.SplitN(bytes.Trim(value[closing+1:], " \t\n\f\r"), []byte(" "), 3)
 	if len(parts) != 2 {
 		return Signature{}, invalidSignature
 	}
@@ -296,6 +276,8 @@ func parseTag(format ObjectFormat, data []byte) (*Tag, error) {
 	return tag, nil
 }
 
+// Preserve the accepted +644 spelling for existing repositories. ParseUint
+// with an explicit base rejects signs, including a bare plus.
 func parseTreeMode(text []byte) (uint32, bool) {
 	if len(text) > 1 && text[0] == '+' {
 		text = text[1:]

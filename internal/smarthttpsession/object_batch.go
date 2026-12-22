@@ -1,49 +1,46 @@
 package smarthttpsession
 
 import (
-	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/kjanat/git-remote-refs/internal/gitprotocol"
 )
 
 const (
-	MaximumTagChainLength = 16
+	maxTagChain = 16
 	// The batch limits apply the pack decoder's count and size limits across all packs of one call.
-	MaximumBatchObjectCount   = 100_000
-	MaximumBatchRetainedBytes = 256 << 20
+	maxBatchObjects = 100_000
+	maxBatchBytes   = 256 << 20
 	// Each split adds two fetches, and all peel rounds of one call share the budget.
-	MaximumBatchSplitCount = 8
+	maxBatchSplits = 8
 )
 
-type PeeledChain struct {
-	Chain  []*gitprotocol.IdentifiedObject
-	Target *gitprotocol.IdentifiedObject
+type batchChain struct {
+	Chain  []batchObject
+	Target batchObject
 }
 
 type objectBatch struct {
-	objects       map[string]*gitprotocol.IdentifiedObject
+	objects       map[string]batchObject
 	retainedBytes int64
 	splits        int
 }
 
 func newObjectBatch() *objectBatch {
-	return &objectBatch{objects: make(map[string]*gitprotocol.IdentifiedObject)}
+	return &objectBatch{objects: make(map[string]batchObject)}
 }
 
-func (batch *objectBatch) put(oid string, object *gitprotocol.IdentifiedObject) error {
+func (batch *objectBatch) put(oid string, object batchObject) error {
 	existing, known := batch.objects[oid]
 	if existing != nil {
 		return nil
 	}
-	if !known && len(batch.objects) >= MaximumBatchObjectCount {
-		return &gitprotocol.Error{Code: gitprotocol.ErrorCodeLimitExceeded, Detail: "batch object count"}
+	if !known && len(batch.objects) >= maxBatchObjects {
+		return batchLimit("batch object count")
 	}
 	if object != nil {
-		size := retainedPayloadBytes(object)
-		if size > MaximumBatchRetainedBytes-batch.retainedBytes {
-			return &gitprotocol.Error{Code: gitprotocol.ErrorCodeLimitExceeded, Detail: "batch object bytes"}
+		size := payloadBytes(object)
+		if size > maxBatchBytes-batch.retainedBytes {
+			return batchLimit("batch object bytes")
 		}
 		batch.retainedBytes += size
 	}
@@ -51,50 +48,23 @@ func (batch *objectBatch) put(oid string, object *gitprotocol.IdentifiedObject) 
 	return nil
 }
 
-// The object count bounds fixed-size metadata and lookup keys, so only variable-length data counts here.
-func retainedPayloadBytes(entry *gitprotocol.IdentifiedObject) int64 {
-	hexLength := int64(entry.ID.Format().HexLength())
-	var size int64
-	switch object := entry.Object.(type) {
-	case *gitprotocol.Blob:
-		size = int64(len(object.Data))
-	case *gitprotocol.Tree:
-		for _, treeEntry := range object.Entries {
-			size += int64(len(treeEntry.Name)) + hexLength
-		}
-	case *gitprotocol.Commit:
-		size = hexLength + int64(len(object.Message)+
-			len(object.Author.Name)+len(object.Author.Email)+len(object.Committer.Name)+len(object.Committer.Email))
-		if encoding, present := object.Encoding.Get(); present {
-			size += int64(len(encoding))
-		}
-		size += hexLength * int64(len(object.Parents))
-	case *gitprotocol.Tag:
-		size = hexLength + int64(len(object.Name)+len(object.Message))
-		if tagger, present := object.Tagger.Get(); present {
-			size += int64(len(tagger.Name) + len(tagger.Email))
-		}
-	}
-	return size
-}
-
-func (session *Session) GetObjects(oids []string) ([]*gitprotocol.IdentifiedObject, error) {
+func (session *Session) getObjects(oids []string) ([]batchObject, error) {
 	batch := newObjectBatch()
 	if err := batch.fetch(session, oids); err != nil {
 		return nil, err
 	}
-	objects := make([]*gitprotocol.IdentifiedObject, len(oids))
+	objects := make([]batchObject, len(oids))
 	for index, oid := range oids {
 		objects[index] = batch.objects[strings.ToLower(oid)]
 	}
 	return objects, nil
 }
 
-func (session *Session) PeelMany(oids []string) ([]PeeledChain, error) {
+func (session *Session) peelMany(oids []string) ([]batchChain, error) {
 	if len(oids) == 0 {
-		return nil, &gitprotocol.Error{Code: gitprotocol.ErrorCodeInvalidObjectID}
+		return nil, invalidBatchID()
 	}
-	chains := make([]PeeledChain, len(oids))
+	chains := make([]batchChain, len(oids))
 	next := make([]string, len(oids))
 	for index, oid := range oids {
 		next[index] = strings.ToLower(oid)
@@ -123,33 +93,30 @@ func (session *Session) PeelMany(oids []string) ([]PeeledChain, error) {
 	return chains, nil
 }
 
-func advanceChain(chain *PeeledChain, oid string, objects map[string]*gitprotocol.IdentifiedObject) (string, error) {
+func advanceChain(chain *batchChain, oid string, objects map[string]batchObject) (string, error) {
 	for {
 		entry := objects[oid]
 		if entry == nil {
 			return oid, nil
 		}
 		chain.Chain = append(chain.Chain, entry)
-		tag, isTag := entry.Object.(*gitprotocol.Tag)
+		target, isTag := tagTarget(entry)
 		if !isTag {
 			chain.Target = entry
 			return "", nil
 		}
-		if len(chain.Chain) >= MaximumTagChainLength {
-			return "", &gitprotocol.Error{
-				Code:   gitprotocol.ErrorCodeLimitExceeded,
-				Detail: fmt.Sprintf("tag chain longer than %d objects", MaximumTagChainLength),
-			}
+		if len(chain.Chain) >= maxTagChain {
+			return "", batchLimit(fmt.Sprintf("tag chain longer than %d objects", maxTagChain))
 		}
-		oid = tag.Target.String()
+		oid = target
 	}
 }
 
 func (batch *objectBatch) fetch(session *Session, requested []string) error {
 	if len(requested) == 0 {
-		return &gitprotocol.Error{Code: gitprotocol.ErrorCodeInvalidObjectID}
+		return invalidBatchID()
 	}
-	oids := make([]string, 0, min(len(requested), MaximumBatchObjectCount))
+	oids := make([]string, 0, min(len(requested), maxBatchObjects))
 	for _, text := range requested {
 		oid := strings.ToLower(text)
 		if _, reserved := batch.objects[oid]; reserved {
@@ -167,20 +134,11 @@ func (batch *objectBatch) fetchInto(session *Session, oids []string) error {
 	if err := session.ctx.Err(); err != nil {
 		return err
 	}
-	request, err := session.remote.FetchRequest(oids)
-	if err != nil {
-		return err
-	}
-	response, err := session.exchange(request)
-	if err != nil {
-		return err
-	}
-	fetched, err := session.remote.AcceptFetch(session.ctx, response, oids)
-	var failure *gitprotocol.Error
-	if errors.As(err, &failure) && failure.Code == gitprotocol.ErrorCodeMissingObject && len(oids) > 1 {
+	incomplete, err := batch.fetchPack(session, oids)
+	if incomplete && len(oids) > 1 {
 		// Git's tree:0 filter can omit an explicit tree want when its commit is also wanted.
-		if batch.splits >= MaximumBatchSplitCount {
-			return &gitprotocol.Error{Code: gitprotocol.ErrorCodeLimitExceeded, Detail: "batch split limit"}
+		if batch.splits >= maxBatchSplits {
+			return batchLimit("batch split limit")
 		}
 		batch.splits++
 		middle := len(oids) / 2
@@ -189,29 +147,5 @@ func (batch *objectBatch) fetchInto(session *Session, oids []string) error {
 		}
 		return batch.fetchInto(session, oids[middle:])
 	}
-	if err != nil {
-		return err
-	}
-	if len(fetched.Wanted) != len(oids) {
-		return fmt.Errorf("git-remote-refs: fetch returned %d wanted objects for %d wants", len(fetched.Wanted), len(oids))
-	}
-	// Each kept entry is a copy, so the fetched slices and the skipped duplicates in them become garbage.
-	for index, wanted := range fetched.Wanted {
-		if wanted.ID.String() != oids[index] {
-			return fmt.Errorf("git-remote-refs: fetch returned %s for want %s", wanted.ID, oids[index])
-		}
-		if err := batch.put(oids[index], &wanted); err != nil {
-			return err
-		}
-	}
-	for _, extra := range fetched.Objects {
-		oid := extra.ID.String()
-		if batch.objects[oid] != nil {
-			continue
-		}
-		if err := batch.put(oid, &extra); err != nil {
-			return err
-		}
-	}
-	return nil
+	return err
 }

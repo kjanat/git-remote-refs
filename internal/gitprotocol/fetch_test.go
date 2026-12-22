@@ -62,6 +62,10 @@ func TestDemultiplexesSidebandAfterOtherSections(t *testing.T) {
 	if pack, err := extractPackfile(body); err != nil || string(pack) != "PACK" {
 		t.Fatalf("pack = %q, %v", pack, err)
 	}
+	pack, err := extractPackInto(body, body[:0])
+	if err != nil || string(pack) != "PACK" || &pack[0] != &body[0] {
+		t.Fatalf("in-place pack = %q, %v", pack, err)
+	}
 }
 
 func TestSurfacesServerErrors(t *testing.T) {

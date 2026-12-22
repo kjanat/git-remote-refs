@@ -1,43 +1,19 @@
 package gitremoterefs
 
-import (
-	"errors"
-	"fmt"
-	"strings"
-)
+import "errors"
 
-const (
-	maxTagChain = 16
-	// Apply the decoder's count and size limits across all packs in a call.
-	maxBatchObjects = 100_000
-	maxBatchBytes   = 256 << 20
-	// Each split adds two fetches. Share the budget across all peel rounds.
-	maxBatchSplits = 8
-)
+type batchObject = Object
 
-type objectBatch struct {
-	objects       map[string]Object
-	retainedBytes int64
-	splits        int
-}
+func batchLimit(detail string) error { return &Error{Code: CodeLimitExceeded, Detail: detail} }
 
-func (b *objectBatch) put(oid string, obj Object) error {
-	existing, known := b.objects[oid]
-	if existing != nil {
-		return nil // An earlier pack already supplied this object.
+func invalidBatchID() error { return &Error{Code: CodeInvalidObjectID} }
+
+func tagTarget(obj Object) (string, bool) {
+	tag, ok := obj.(*Tag)
+	if !ok {
+		return "", false
 	}
-	if !known && len(b.objects) >= maxBatchObjects {
-		return &Error{Code: CodeLimitExceeded, Detail: "batch object count"}
-	}
-	if obj != nil { // Pending wants reserve only an object slot.
-		size := payloadBytes(obj)
-		if size > maxBatchBytes-b.retainedBytes {
-			return &Error{Code: CodeLimitExceeded, Detail: "batch object bytes"}
-		}
-		b.retainedBytes += size
-	}
-	b.objects[oid] = obj
-	return nil
+	return tag.Target, true
 }
 
 // Count variable-length data in the decoded object. The object count bounds
@@ -80,15 +56,7 @@ func (s *Session) GetObject(oid string) (Object, error) {
 // the client tries smaller batches up to eight splits per call. Errors fail
 // the entire call. Use smaller inputs if a batch exceeds the split limit.
 func (s *Session) GetObjects(oids ...string) ([]Object, error) {
-	batch := objectBatch{objects: make(map[string]Object)}
-	if err := batch.fetch(s, oids); err != nil {
-		return nil, err
-	}
-	result := make([]Object, len(oids))
-	for i, oid := range oids {
-		result[i] = batch.objects[strings.ToLower(oid)]
-	}
-	return result, nil
+	return s.getObjects(oids)
 }
 
 // Peel follows an OID to its first non-tag object.
@@ -105,117 +73,41 @@ func (s *Session) Peel(oid string) (*Peeled, error) {
 // missing targets together. Chains share objects and the eight-split budget
 // for recovering incomplete packs. No objects persist in the session.
 func (s *Session) PeelMany(oids ...string) ([]*Peeled, error) {
-	if len(oids) == 0 {
-		return nil, &Error{Code: CodeInvalidObjectID}
+	chains, err := s.peelMany(oids)
+	if err != nil {
+		return nil, err
 	}
-	chains := make([]*Peeled, len(oids))
-	next := make([]string, len(oids))
-	for i, oid := range oids {
-		chains[i] = &Peeled{}
-		next[i] = strings.ToLower(oid)
+	result := make([]*Peeled, len(chains))
+	for i, chain := range chains {
+		result[i] = &Peeled{Chain: chain.Chain, Target: chain.Target}
 	}
-	batch := objectBatch{objects: make(map[string]Object)}
-	pending := oids
-	for len(pending) > 0 {
-		if err := batch.fetch(s, pending); err != nil {
-			return nil, err
-		}
-		pending = nil
-		for i, id := range next {
-			if id == "" {
-				continue
-			}
-			target, err := advanceChain(chains[i], id, batch.objects)
-			if err != nil {
-				return nil, err
-			}
-			next[i] = target
-			if target != "" {
-				pending = append(pending, target)
-			}
-		}
-	}
-	return chains, nil
+	return result, nil
 }
 
-// advanceChain returns the next OID needed from the server, or "" when done.
-func advanceChain(chain *Peeled, id string, pack map[string]Object) (string, error) {
-	for {
-		obj := pack[id]
-		if obj == nil {
-			return id, nil
-		}
-		chain.Chain = append(chain.Chain, obj)
-		tag, ok := obj.(*Tag)
-		if !ok {
-			chain.Target = obj
-			return "", nil
-		}
-		if len(chain.Chain) >= maxTagChain {
-			return "", &Error{Code: CodeLimitExceeded, Detail: fmt.Sprintf("tag chain longer than %d objects", maxTagChain)}
-		}
-		id = tag.Target
-	}
-}
-
-func (b *objectBatch) fetch(s *Session, ids []string) error {
-	if len(ids) == 0 {
-		return &Error{Code: CodeInvalidObjectID}
-	}
-	oids := make([]string, 0, min(len(ids), maxBatchObjects))
-	for _, id := range ids {
-		oid := strings.ToLower(id)
-		if _, ok := b.objects[oid]; ok {
-			continue
-		}
-		if err := b.put(oid, nil); err != nil {
-			return err
-		}
-		oids = append(oids, oid)
-	}
-	return b.fetchInto(s, oids)
-}
-
-func (b *objectBatch) fetchInto(s *Session, oids []string) error {
-	if err := s.ctx.Err(); err != nil {
-		return err
-	}
+// Only a decoder error can signal a verified incomplete pack.
+func (b *objectBatch) fetchPack(s *Session, oids []string) (bool, error) {
 	request, err := s.remote.fetchRequest(s.ctx, oids)
 	if err != nil {
-		return err
+		return false, err
 	}
 	response, err := s.exchange(request)
 	if err != nil {
-		return err
+		return false, err
 	}
 	fetched, err := s.remote.acceptFetch(s.ctx, response, oids)
-	var failure *Error
-	if errors.As(err, &failure) && failure.Code == CodeMissingObject && len(oids) > 1 {
-		// Git's tree:0 filter can omit an explicit tree want when its
-		// commit is also wanted. Split only incomplete, verified packs.
-		// A rejected want, malformed pack or missing singleton is final.
-		if b.splits >= maxBatchSplits {
-			return &Error{Code: CodeLimitExceeded, Detail: "batch split limit"}
-		}
-		b.splits++
-		mid := len(oids) / 2
-		if err := b.fetchInto(s, oids[:mid]); err != nil {
-			return err
-		}
-		return b.fetchInto(s, oids[mid:])
-	}
 	if err != nil {
-		return err
+		var failure *Error
+		return errors.As(err, &failure) && failure.Code == CodeMissingObject, err
 	}
 	if len(fetched.wanted) != len(oids) {
-		return unexpected(fetched)
+		return false, unexpected(fetched)
 	}
 	for i, obj := range fetched.wanted {
 		if obj.ObjectID() != oids[i] {
-			return unexpected(obj)
+			return false, unexpected(obj)
 		}
 		if err := b.put(oids[i], obj); err != nil {
-			return err
+			return false, err
 		}
 	}
 	for _, entry := range fetched.objects {
@@ -223,8 +115,8 @@ func (b *objectBatch) fetchInto(s *Session, oids []string) error {
 			continue
 		}
 		if err := b.put(entry.oid, entry.object); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return false, nil
 }

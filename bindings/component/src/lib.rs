@@ -301,22 +301,28 @@ impl GuestRemote for Remote {
 
     fn accept_fetch(&self, reply: Response, oids: Vec<String>) -> Result<Fetched, Error> {
         let wants = object_ids(&oids)?;
-        let fetched = git::parse_fetch(
+        let fetched = git::parse_fetch_objects(
             self.state.borrow().capabilities()?,
             &response(&reply),
             &wants,
             &Limits::default(),
         )?;
         Ok(Fetched {
-            wanted: fetched
-                .wanted
-                .iter()
-                .map(|(oid, entry)| object(oid, entry))
-                .collect(),
+            wanted: wants.iter().map(|oid| object(oid, &fetched[oid])).collect(),
             objects: fetched
-                .objects
-                .iter()
-                .map(|(oid, entry)| (oid.to_hex(), object(oid, entry)))
+                .into_iter()
+                .map(|(oid, entry)| {
+                    (
+                        oid.to_hex(),
+                        match entry {
+                            git::Object::Blob(data) => GitObject::Blob(Blob {
+                                oid: oid.to_hex(),
+                                data,
+                            }),
+                            other => object(&oid, &other),
+                        },
+                    )
+                })
                 .collect(),
         })
     }

@@ -125,3 +125,9 @@ func (session *Session) exchange(request gitprotocol.HTTPRequest) (gitprotocol.H
 	}
 	return response, nil
 }
+
+func (session *Session) GetObjects(ids []string) ([]*gitprotocol.IdentifiedObject, error) {
+	return session.getObjects(ids)
+}
+
+func (session *Session) PeelMany(ids []string) ([]batchChain, error) { return session.peelMany(ids) }

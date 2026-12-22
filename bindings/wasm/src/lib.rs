@@ -226,13 +226,19 @@ impl From<&git::Ref> for Ref {
     }
 }
 
+impl From<git::ObjectFormat> for ObjectFormat {
+    fn from(format: git::ObjectFormat) -> Self {
+        match format {
+            git::ObjectFormat::Sha1 => Self::Sha1,
+            git::ObjectFormat::Sha256 => Self::Sha256,
+        }
+    }
+}
+
 impl From<&git::RefList> for RefList {
     fn from(list: &git::RefList) -> Self {
         Self {
-            object_format: match list.format {
-                git::ObjectFormat::Sha1 => ObjectFormat::Sha1,
-                git::ObjectFormat::Sha256 => ObjectFormat::Sha256,
-            },
+            object_format: list.format.into(),
             refs: list
                 .refs
                 .iter()
@@ -293,7 +299,7 @@ impl From<&git::Signature> for Signature {
 }
 
 impl GitObject {
-    fn new(oid: &ObjectId, object: &git::Object) -> Self {
+    fn new(oid: &ObjectId, object: git::Object) -> Self {
         let oid = oid.to_hex();
         match object {
             git::Object::Commit(commit) => {
@@ -340,7 +346,7 @@ impl GitObject {
             },
             git::Object::Blob(data) => Self::Blob {
                 oid,
-                data: ByteBuf::from(data.as_slice()),
+                data: ByteBuf::from(data),
             },
         }
     }
@@ -435,6 +441,23 @@ impl JsRemote {
         ts(&Resolution::from(git::resolve(list, name).map_err(error)?))
     }
 
+    #[wasm_bindgen(js_name = objectFormat)]
+    pub fn object_format(&self) -> Result<Ts<ObjectFormat>, JsValue> {
+        ts(&self
+            .state
+            .discovery()
+            .map_err(error)?
+            .object_format()
+            .into())
+    }
+
+    pub fn advertisement(&self) -> Result<Option<Ts<RefList>>, JsValue> {
+        match self.state.discovery().map_err(error)? {
+            git::Discovery::V0(list) => ts(&RefList::from(list)).map(Some),
+            git::Discovery::V2(_) => Ok(None),
+        }
+    }
+
     /// Returns the lowercase ID if the input matches the discovered hash format, otherwise undefined.
     #[wasm_bindgen(js_name = objectId)]
     pub fn object_id(&self, name: &str) -> Result<Option<String>, JsValue> {
@@ -465,25 +488,29 @@ impl JsRemote {
         oids: Vec<String>,
     ) -> Result<Ts<Fetched>, JsValue> {
         let wants = object_ids(&oids)?;
-        let fetched = git::parse_fetch(
+        let fetched = git::parse_fetch_objects(
             self.state.capabilities().map_err(error)?,
             &response(status, content_type.as_deref(), body),
             &wants,
             &Limits::default(),
         )
         .map_err(error)?;
-        ts(&Fetched {
-            wanted: fetched
-                .wanted
-                .iter()
-                .map(|(oid, object)| GitObject::new(oid, object))
-                .collect(),
+        // Serialize each object once. Ordered wants reference the same JS
+        // values as the map, even when callers repeat a large blob ID.
+        let result = ts(&Fetched {
+            wanted: Vec::new(),
             objects: fetched
-                .objects
-                .iter()
-                .map(|(oid, object)| (oid.to_hex(), GitObject::new(oid, object)))
+                .into_iter()
+                .map(|(oid, object)| (oid.to_hex(), GitObject::new(&oid, object)))
                 .collect(),
-        })
+        })?;
+        let value = result.js_value();
+        let objects: js_sys::Map = Reflect::get(&value, &"objects".into())?.dyn_into()?;
+        let wanted: js_sys::Array = Reflect::get(&value, &"wanted".into())?.dyn_into()?;
+        for id in wants {
+            wanted.push(&objects.get(&id.to_hex().into()));
+        }
+        Ok(result)
     }
 }
 

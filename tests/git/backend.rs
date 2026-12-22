@@ -373,3 +373,21 @@ fn packs_without_the_wanted_object_are_rejected() {
         Err(Error::MissingObject(main))
     );
 }
+
+#[test]
+fn shared_tag_chains() {
+    let cases = std::fs::read_to_string(support::root().join("chains")).unwrap();
+    for line in cases.lines() {
+        let mut fields = line.split_ascii_whitespace();
+        let repo = fields.next().unwrap();
+        let ids: Vec<_> = fields.map(|name| rev(repo, name)).collect();
+        for (i, id) in ids.iter().enumerate() {
+            let objects = fetch(repo, &[*id]).unwrap();
+            let target = match &objects[id] {
+                Object::Tag(tag) => Some(tag.target),
+                _ => None,
+            };
+            assert_eq!(target, ids.get(i + 1).copied(), "{line}");
+        }
+    }
+}

@@ -131,6 +131,19 @@ pub fn parse_fetch(
     wants: &[ObjectId],
     limits: &Limits,
 ) -> Result<Fetched, Error> {
+    let objects = parse_fetch_objects(capabilities, response, wants, limits)?;
+    let wanted = wants.iter().map(|id| (*id, objects[id].clone())).collect();
+    Ok(Fetched { wanted, objects })
+}
+
+/// Verify all wants and return one owned copy per ID. Bindings can project
+/// ordered wants from this map without duplicating payloads in the core.
+pub fn parse_fetch_objects(
+    capabilities: &Capabilities,
+    response: &Response,
+    wants: &[ObjectId],
+    limits: &Limits,
+) -> Result<BTreeMap<ObjectId, Object>, Error> {
     let body = http::body(response, RESULT)?;
     // A host may have rediscovered the remote while this pack was in flight.
     // Reject IDs from the previous format before decoding with the wrong width.
@@ -139,16 +152,18 @@ pub fn parse_fetch(
     let pack = packfile(body)?;
     let mut objects = BTreeMap::new();
     for (id, (kind, data)) in pack::parse(format, &pack, limits)? {
-        objects.insert(id, Object::parse(format, kind, &data)?);
+        let object = match kind {
+            crate::Kind::Blob => Object::Blob(data),
+            _ => Object::parse(format, kind, &data)?,
+        };
+        objects.insert(id, object);
     }
-    let wanted = wants
-        .iter()
-        .map(|want| match objects.get(want) {
-            Some(object) => Ok((*want, object.clone())),
-            None => Err(Error::MissingObject(*want)),
-        })
-        .collect::<Result<_, _>>()?;
-    Ok(Fetched { wanted, objects })
+    for id in wants {
+        if !objects.contains_key(id) {
+            return Err(Error::MissingObject(*id));
+        }
+    }
+    Ok(objects)
 }
 
 #[cfg(test)]

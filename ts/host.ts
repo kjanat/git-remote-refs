@@ -53,6 +53,23 @@ export function bindRemote<Request, Reply extends unknown[], Refs, Fetched>(
 		accept(...reply);
 	}
 
+	// Only the decoder can identify an incomplete verified pack. Transport
+	// errors with the same code must propagate without triggering a split.
+	function fetchPack<T>(oids: string[], incomplete: (error: unknown) => T) {
+		return exclusive(async () => {
+			const wants = [...oids];
+			const reply = await send(remote.fetchRequest(wants));
+			try {
+				return remote.acceptFetch(...reply, wants);
+			} catch (error) {
+				if (wants.length > 1 && (error as { code?: string })?.code === 'missing-object') {
+					return incomplete(error);
+				}
+				throw error;
+			}
+		});
+	}
+
 	return {
 		discover: () => exclusive(() => receive(remote.discoveryRequest(), (...reply) => remote.acceptDiscovery(...reply))),
 		list: (prefixes: string[] = []) => exclusive(async () => {
@@ -60,10 +77,10 @@ export function bindRemote<Request, Reply extends unknown[], Refs, Fetched>(
 			if (request !== undefined) await receive(request, (...reply) => remote.acceptList(...reply));
 			return remote.refs();
 		}),
-		fetch: (oids: string[]) => exclusive(async () => {
-			const wants = [...oids];
-			const reply = await send(remote.fetchRequest(wants));
-			return remote.acceptFetch(...reply, wants);
-		}),
+		fetch: (oids: string[]) =>
+			fetchPack(oids, error => {
+				throw error;
+			}),
+		fetchBatch: (oids: string[]) => fetchPack(oids, () => undefined),
 	};
 }

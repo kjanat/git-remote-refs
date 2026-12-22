@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Add JavaScript `withSession`, `getObjects` and `peelMany` across all entry points. Batches preserve input order, reuse verified objects and recover from filtered pack omissions with up to eight splits per call.
+- Reuse one inflater per Rust pack and resolve delta dependencies with a worklist. Add `parse_fetch_objects` for callers that need one owned object per ID. JavaScript ordered wants now share objects with the decoded map.
+- Compact sideband data in place in the native Go client. Both Go modules now share batch logic and conformance tests.
+
 ## [0.7.0] - 2026-12-21
 
 - Add the Go module `github.com/kjanat/git-remote-refs`. It implements the protocol in Go with only the standard library and offers the `Client` and `Session` methods of `github.com/kjanat/git-remote-refs/go`. `New(httpClient)` and `NewWithOptions(httpClient, options)` take no context, and the clients hold no resources to close. The module in `go/` keeps the WebAssembly component runtime.

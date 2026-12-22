@@ -30,14 +30,14 @@ impl Default for Limits {
     }
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Base {
     Offset(usize),
     Id(ObjectId),
 }
 
 struct Pending {
-    index: usize,
-    base: Base,
+    offset: usize,
     delta: Vec<u8>,
 }
 
@@ -83,13 +83,18 @@ fn varint(input: &[u8], pos: &mut usize) -> Result<u64, Error> {
     }
 }
 
-fn inflate(input: &[u8], pos: &mut usize, size: usize) -> Result<Vec<u8>, Error> {
+fn inflate(
+    state: &mut DecompressorOxide,
+    input: &[u8],
+    pos: &mut usize,
+    size: usize,
+) -> Result<Vec<u8>, Error> {
     let mut output = vec![0; size];
-    let mut state = Box::<DecompressorOxide>::default();
+    state.init();
     let flags = inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER
         | inflate_flags::TINFL_FLAG_COMPUTE_ADLER32
         | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
-    let (status, consumed, written) = decompress(&mut state, &input[*pos..], &mut output, 0, flags);
+    let (status, consumed, written) = decompress(state, &input[*pos..], &mut output, 0, flags);
     if status != TINFLStatus::Done || written != size {
         return Err(Error::Protocol("invalid compressed object"));
     }
@@ -169,11 +174,11 @@ pub(crate) fn parse(
     }
 
     let mut budget = Budget { limits, used: 0 };
-    let mut resolved: Vec<Option<(Kind, Vec<u8>)>> = Vec::new();
-    let mut pending = Vec::new();
-    let mut offsets = BTreeMap::new();
+    let mut inflater = Box::<DecompressorOxide>::default();
+    let mut ready = Vec::new();
+    let mut waiting = BTreeMap::<Base, Vec<Pending>>::new();
     let mut pos = 12;
-    for index in 0..count as usize {
+    for _ in 0..count {
         let start = pos;
         let first = byte(content, &mut pos)?;
         let mut size = u64::from(first & 15);
@@ -187,9 +192,8 @@ pub(crate) fn parse(
             size |= u64::from(next & 0x7f) << shift;
             shift += 7;
         }
-        offsets.insert(start, index);
         let code = (first >> 4) & 7;
-        match code {
+        let base = match code {
             6 => {
                 let mut distance = u64::from(byte(content, &mut pos)? & 0x7f);
                 let mut current = content[pos - 1];
@@ -204,14 +208,7 @@ pub(crate) fn parse(
                     .ok()
                     .and_then(|distance| start.checked_sub(distance))
                     .ok_or(Error::Protocol("invalid delta base offset"))?;
-                let size = budget.reserve(size)?;
-                let delta = inflate(content, &mut pos, size)?;
-                pending.push(Pending {
-                    index,
-                    base: Base::Offset(base),
-                    delta,
-                });
-                resolved.push(None);
+                Base::Offset(base)
             }
             7 => {
                 let raw = content
@@ -220,71 +217,48 @@ pub(crate) fn parse(
                 let base =
                     ObjectId::from_raw(format, raw).ok_or(Error::Protocol("truncated pack"))?;
                 pos += trailer_len;
-                let size = budget.reserve(size)?;
-                let delta = inflate(content, &mut pos, size)?;
-                pending.push(Pending {
-                    index,
-                    base: Base::Id(base),
-                    delta,
-                });
-                resolved.push(None);
+                Base::Id(base)
             }
             _ => {
                 let kind =
                     Kind::from_pack_type(code).ok_or(Error::Protocol("invalid object type"))?;
                 let size = budget.reserve(size)?;
-                resolved.push(Some((kind, inflate(content, &mut pos, size)?)));
+                ready.push((
+                    start,
+                    kind,
+                    inflate(&mut inflater, content, &mut pos, size)?,
+                ));
+                continue;
             }
-        }
+        };
+        let size = budget.reserve(size)?;
+        let delta = inflate(&mut inflater, content, &mut pos, size)?;
+        waiting.entry(base).or_default().push(Pending {
+            offset: start,
+            delta,
+        });
     }
     if pos != content.len() {
         return Err(Error::Protocol("unexpected data after pack objects"));
     }
 
-    let mut ids: Vec<Option<ObjectId>> = resolved
-        .iter()
-        .map(|entry| {
-            entry
-                .as_ref()
-                .map(|(kind, data)| object_id(format, *kind, data))
-        })
-        .collect();
-    let mut by_id = BTreeMap::new();
-    for (index, id) in ids.iter().enumerate() {
-        if let Some(id) = id {
-            by_id.insert(*id, index);
-        }
-    }
-    while !pending.is_empty() {
-        let before = pending.len();
-        let mut waiting = Vec::new();
-        for item in pending {
-            let base_index = match &item.base {
-                Base::Offset(offset) => offsets.get(offset).copied(),
-                Base::Id(id) => by_id.get(id).copied(),
-            };
-            let Some((kind, base)) = base_index.and_then(|index| resolved[index].as_ref()) else {
-                waiting.push(item);
-                continue;
-            };
-            let kind = *kind;
-            let data = apply_delta(base, &item.delta, &mut budget)?;
-            let id = object_id(format, kind, &data);
-            by_id.insert(id, item.index);
-            ids[item.index] = Some(id);
-            resolved[item.index] = Some((kind, data));
-        }
-        if waiting.len() == before {
-            return Err(Error::Protocol("delta base missing from pack"));
-        }
-        pending = waiting;
-    }
-
+    // Each base wakes its dependents once, including forward REF_DELTA
+    // references. Duplicate IDs can still have distinct offset dependents.
     let mut objects = BTreeMap::new();
-    for (id, entry) in ids.into_iter().zip(resolved) {
-        if let (Some(id), Some(entry)) = (id, entry) {
-            objects.insert(id, entry);
+    while let Some((offset, kind, data)) = ready.pop() {
+        let id = object_id(format, kind, &data);
+        for key in [Base::Offset(offset), Base::Id(id)] {
+            if let Some(children) = waiting.remove(&key) {
+                for child in children {
+                    let expanded = apply_delta(&data, &child.delta, &mut budget)?;
+                    ready.push((child.offset, kind, expanded));
+                }
+            }
         }
+        objects.insert(id, (kind, data));
+    }
+    if !waiting.is_empty() {
+        return Err(Error::Protocol("delta base missing from pack"));
     }
     Ok(objects)
 }
@@ -370,6 +344,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(objects.len(), 2);
+    }
+
+    #[test]
+    fn resolves_reverse_chain_without_recursion() {
+        let format = ObjectFormat::Sha1;
+        let mut entries = Vec::new();
+        for n in (1..=1024u32).rev() {
+            let base = object_id(format, Kind::Blob, &(n - 1).to_be_bytes());
+            let mut entry = header(7, 7);
+            entry.extend_from_slice(base.as_bytes());
+            let mut delta = vec![4, 4, 4];
+            delta.extend_from_slice(&n.to_be_bytes());
+            entry.extend(compress_to_vec_zlib(&delta, 1));
+            entries.push(entry);
+        }
+        entries.push(full(3, &0u32.to_be_bytes()));
+        let objects = parse(format, &pack(&entries), &Limits::default()).unwrap();
+        assert_eq!(objects.len(), 1025);
     }
 
     fn offset(mut distance: usize) -> Vec<u8> {

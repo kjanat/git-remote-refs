@@ -16,6 +16,7 @@ export type {
 	RemoteOptions,
 	Resolution,
 	ResolvedObject,
+	Session,
 	Signature,
 	TreeEntry,
 } from './client.ts';
@@ -53,3 +54,10 @@ export const getObject = client.getObject;
  * Past either limit it rejects with code limit-exceeded.
  */
 export const peel = client.peel;
+
+/** Discover once for a sequence of operations scoped to the callback. */
+export const withSession = client.withSession;
+/** Fetch distinct IDs together and return objects in input order. */
+export const getObjects = client.getObjects;
+/** Follow tags in batches, sharing verified objects within this call. */
+export const peelMany = client.peelMany;

@@ -64,4 +64,6 @@ Keep the `Remote` and the v2 `Capabilities` from discovery. If you already have 
 2. Send the request and call `parse_fetch` with the capabilities, response, original IDs and `Limits`.
 3. Read `Fetched::wanted` in request order. Use `Fetched::objects` to follow tag targets already present in the pack.
 
+Use `parse_fetch_objects` with the same arguments when you only need the map. It checks every requested ID and stores one owned value per ID, even for repeated wants. Iterate over the original IDs and borrow from the map to preserve order without cloning large objects.
+
 `Limits::default()` allows up to 100,000 objects, 64 MiB per object and 256 MiB in total while unpacking. Apply a separate response size limit in your HTTP client before buffering the body.

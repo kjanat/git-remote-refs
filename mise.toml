@@ -46,6 +46,10 @@ rustflags = '''
   {%- set home = get_env(name="USERPROFILE", default="") -%}
 {%- endif -%}
 {%- if home != "" -%}--remap-path-prefix={{home}}=~ {% endif -%}
+{%- set cargo_home = get_env(name="CARGO_HOME", default="") -%}
+{%- set rustup_home = get_env(name="RUSTUP_HOME", default="") -%}
+{%- if cargo_home != "" -%}--remap-path-prefix={{cargo_home}}=~/.cargo {% endif -%}
+{%- if rustup_home != "" -%}--remap-path-prefix={{rustup_home}}=~/.rustup {% endif -%}
 --remap-path-prefix={{config_root}}=.'''
 
 [deps]
