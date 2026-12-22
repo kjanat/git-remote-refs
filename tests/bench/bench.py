@@ -6,6 +6,7 @@ import random
 import subprocess as sp
 import sys
 import tempfile
+from pathlib import Path
 
 from build import BROWSERS, HERE, OUT, build, revisions, run, tools
 from http_fixture import serve
@@ -21,7 +22,7 @@ def order(i):
     return REVS if i % 2 == 0 else REVS[::-1]
 
 
-def matrix(url, port, record):
+def cases():
     for target in (
         "rust",
         "go",
@@ -35,20 +36,37 @@ def matrix(url, port, record):
         "go-alloc",
         "component-repeat",
     ):
-        print(target, flush=True)
         kinds = KINDS
         if target == "go-alloc":
             kinds = KINDS[1:]
         if target == "component-repeat":
             kinds = ("trees",)
         count = 12 if target == "component-repeat" else 6
-        for i in range(1 if SMOKE else count):
-            for kind in kinds:
-                for rev in order(i):
-                    metrics = trial(
-                        target.removesuffix("-repeat"), rev, kind, url, port
-                    )
-                    record(target, kind, i, rev, **metrics)
+        for kind in kinds:
+            yield (target, kind), 1 if SMOKE else count
+
+
+def expected():
+    counts = dict(cases())
+    counts["wasm-input", "refs"] = 1 if SMOKE else 3
+    for name in BROWSERS:
+        counts[name + "-cold", "legacy" if name == "chromium" else "refs"] = (
+            1 if SMOKE else 16
+        )
+        for mode in ("context", "navigation", "repeat"):
+            for kind in KINDS:
+                counts[name + "-" + mode, kind] = 1 if SMOKE else 24
+    counts["chromium-isolated", "trees"] = 1 if SMOKE else 32
+    return counts
+
+
+def matrix(url, port, record):
+    for (target, kind), count in cases():
+        print(target, kind, flush=True)
+        for i in range(count):
+            for rev in order(i):
+                metrics = trial(target.removesuffix("-repeat"), rev, kind, url, port)
+                record(target, kind, i, rev, **metrics)
     for i in range(1 if SMOKE else 3):
         for mode in ("buffer", "stream"):
             out, _, rss = timed(["node", "head/memory.mjs", mode, url + "/refs"])
@@ -109,6 +127,8 @@ def main():
     shas = revisions()
     out = OUT / "smoke" if SMOKE else OUT
     out.mkdir(parents=True, exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix="run-", dir=out))
+    print(out, flush=True)
     cpus = sorted(os.sched_getaffinity(0))
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
         os.chdir(tmp)
@@ -120,13 +140,32 @@ def main():
         run(sys.executable, HERE / "fixtures.py")
         with serve(versions["workerd"].split()[-1]) as (url, port):
             os.sched_setaffinity(0, [cpus[-1]])
-            with (out / "samples.jsonl").open("w") as log:
+            with (
+                (out / "samples.jsonl").open("w") as log,
+                open("requests.log") as requests,
+            ):
 
                 def record(target, kind, i, rev, **metrics):
+                    sequence = (
+                        ["legacy GET /info/refs"]
+                        if kind == "legacy"
+                        else [
+                            f"{kind} GET /info/refs version=2",
+                            f"{kind} POST /git-upload-pack version=2",
+                        ]
+                    )
+                    if target == "go-alloc":
+                        sequence *= 10
+                    actual = [requests.readline().strip() for _ in sequence]
+                    if actual != sequence:
+                        raise ValueError(
+                            f"{target} {kind} {rev}: unexpected Git requests {actual}"
+                        )
                     print(
                         json.dumps(
                             dict(
                                 **shas,
+                                requests=actual,
                                 target=target,
                                 kind=kind,
                                 i=i,
@@ -140,8 +179,10 @@ def main():
 
                 matrix(url, port, record)
                 browsers(url, record)
+                if requests.readline():
+                    raise ValueError("unexpected extra Git traffic")
         os.chdir(OUT)
-    summarize(out)
+    summarize(out, expected(), shas)
 
 
 if __name__ == "__main__":

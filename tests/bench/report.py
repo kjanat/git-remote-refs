@@ -19,12 +19,19 @@ def paired(a, b):
     return delta
 
 
-def summarize(out):
+def summarize(out, expected, shas):
     groups = defaultdict(dict)
     for line in (out / "samples.jsonl").read_text().splitlines():
         row = json.loads(line)
         group = groups[row["target"], row["kind"]]
-        group[row["rev"], row["i"]] = row
+        key = row["rev"], row["i"]
+        if key in group:
+            raise ValueError(f"duplicate sample {key}")
+        if any(row[k] != sha for k, sha in shas.items()):
+            raise ValueError("inconsistent revisions")
+        group[key] = row
+    if groups.keys() != expected.keys():
+        raise ValueError("unexpected or incomplete workload matrix")
     lines = [
         f"Base {row['base']} → head {row['head']}",
         "",
@@ -35,9 +42,9 @@ def summarize(out):
     ]
     for (target, kind), samples in groups.items():
         labels = ("buffer", "stream") if target == "wasm-input" else ("base", "head")
-        count = len(samples) // 2
-        if len(samples) % 2:
-            raise ValueError("unpaired sample")
+        count = expected[target, kind]
+        if samples.keys() != {(r, i) for r in labels for i in range(count)}:
+            raise ValueError(f"unexpected or incomplete samples for {target} {kind}")
         for key in ("ms", "rss", "linear", "bytes", "allocs"):
             if key not in samples[labels[0], 0]:
                 continue
