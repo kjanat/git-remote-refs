@@ -37,14 +37,14 @@ license    = "MIT"
 [workspace.dependencies]
 git-remote-refs         = { path = "." }
 git-remote-refs-session = { path = "bindings/session" }
-js-sys                  = "=0.3.107"
+js-sys                  = "=0.3.108"
 miniz_oxide             = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 serde                   = { version = "1", features = ["derive"] }
 serde_bytes             = "0.11"
 sha1                    = { version = "0.11.0", default-features = false }
 sha2                    = { version = "0.11.1", default-features = false }
 tsify                   = { version = "0.5.8", default-features = false, features = ["js"] }
-wasm-bindgen            = "=0.2.130"
+wasm-bindgen            = "=0.2.131"
 wasmtime                = { version = "52.0.0", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
 wit-bindgen             = { version = "0.64.0", default-features = false, features = ["macros", "realloc"] }
 
